@@ -144,36 +144,58 @@ python -m compileall -q app
 
 Два режима сайта: GLB → LowPoly (прежний ComfyUI-LATO2, обе карты) и Image → LowPoly (официальная LATO.2, первоначально RTX3090). Никаких генераторов изображений, Pixal3D или text-to-3D. В новом режиме TRELLIS используется только как встроенная sparse-structure стадия, BiRefNet — удаление фона. Модель выдаёт OBJ, сайт преобразует его в GLB в том же изолированном окружении. UV, текстуры, скелет не генерируются; исходная топология может иметь отверстия.
 
-### Установка нового окружения
+### Установка нового окружения (без полной сборки CUDA)
 
-Не обновляйте vendor/LATO.2 рабочего ComfyUI-LATO2! Его установщик привязан к более раннему коммиту. Требуется отдельный оригинальный репозиторий. Проверенный по исходникам коммит: 650b48fb1257c83ec1358f0c9f1d95d5cb9c7468. Требуются conda (например Miniforge), CUDA toolkit с nvcc и C/C++ toolchain для официального setup.sh. Официальное окружение Python 3.10 / torch 2.6.0 CUDA 12.4. Проверьте драйвер, nvcc и свободное место заранее; сборка CUDA-зависимостей может быть длительной. Установка производится под openfun, не root.
+Не обновляйте vendor/LATO.2 рабочего ComfyUI-LATO2. Используется отдельный оригинальный репозиторий, проверенный по исходникам коммит 650b48fb1257c83ec1358f0c9f1d95d5cb9c7468. Полный upstream setup.sh --all оказался избыточным для Image-to-Mesh, а при одновременно активированных conda и .venv сайта pip попал в Python 3.12 сайта и сборка CuMesh завершилась ошибкой. Не повторяйте её. Из исходников Image-to-Mesh не следует необходимость CuMesh для построения сетки из изображения; проверяем минимальный стек на готовых колёсах. GPU-runtime пока не проверен.
+
+Если репозиторий и conda-окружение уже созданы, не нужно создавать их заново. Для новой установки в отдельном терминале под openfun (не root):
 
 ```bash
-nvidia-smi
-nvcc --version
-conda --version
-df -h /opt/ai
 cd /opt/ai
 git clone https://github.com/LoHhhha/LATO.2.git LATO.2-image
 cd LATO.2-image
 git checkout 650b48fb1257c83ec1358f0c9f1d95d5cb9c7468
-export CONDA_ENVS_PATH=/opt/ai/lato2-image-envs
-export LATO_ENV=lato2-image
-. ./setup.sh --all
-conda activate lato2-image
-python -m pip install 'transformers>=4.44,<5' timm einops safetensors
-python scripts/ckpt_download.py
+conda create -p /opt/ai/lato2-image-envs/lato2-image python=3.10 pip -y
 ```
 
-Это официальный полный setup LATO.2 (включает сборку зависимостей, но не скачивание весов TRELLIS.2). Не выполнять в окружении H3 или ComfyUI! Дополнительные зависимости BiRefNet устанавливаются в новом окружении. Если CUDA toolkit не установлен или версия не соответствует сборке PyTorch, сперва установите подходящий CUDA toolkit 12.4 отдельно; не заменяйте действующий драйвер/системную CUDA вслепую. Проверяйте сообщения каждого шага: upstream setup.sh не гарантирует остановку при каждой ошибке pip.
+Во всех командах используем абсолютный путь интерпретатора, не голый pip и не setup.sh. Если Python отсутствует, сперва исправить создание conda env. Если версия/путь неверны, не продолжать.
 
 ```bash
-which python
-python -c 'import torch, spconv.pytorch, transformers, timm, safetensors, trimesh; print(torch.__version__, torch.cuda.is_available())'
-python scripts/image_e2e_inference.py --help
+cd /opt/ai/LATO.2-image
+PY=/opt/ai/lato2-image-envs/lato2-image/bin/python
+"$PY" -I -c 'import sys; print(sys.executable); print(sys.version); assert sys.version_info[:2] == (3,10)'
+"$PY" -I -m pip --version
 ```
 
-Ожидаемый путь Python: /opt/ai/lato2-image-envs/lato2-image/bin/python. Если conda установила его в другом месте, внесите в .env сайта LATO_IMAGE_PYTHON=/фактический/путь/bin/python и LATO_IMAGE_REPO=/opt/ai/LATO.2-image (по умолчанию этот каталог уже используется). Существующие переменные .env не удалять. Не добавлять API-ключи в GitHub.
+Устанавливать по блокам; если одна команда завершилась ошибкой, не переходить к следующей:
+
+```bash
+"$PY" -I -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
+"$PY" -I -m pip install --only-binary=:all: --no-deps xformers==0.0.29.post2 --index-url https://download.pytorch.org/whl/cu124
+"$PY" -I -m pip install --only-binary=:all: spconv-cu124==2.3.8
+"$PY" -I -m pip install --no-index --only-binary=:all: torch-scatter -f https://data.pyg.org/whl/torch-2.6.0+cu124.html
+"$PY" -I -m pip install 'numpy<2' 'opencv-python-headless<4.12' scipy scikit-image kornia timm einops tqdm prettytable accelerate 'transformers>=4.44,<5' huggingface_hub safetensors trimesh pillow psutil easydict plyfile zstandard
+"$PY" -I -m pip check
+```
+
+Проверить imports и поддержку CUDA (при свободной RTX3090):
+
+```bash
+CUDA_VISIBLE_DEVICES=0 "$PY" -I -c 'import torch, torchvision, spconv.pytorch, torch_scatter, xformers.ops, transformers, timm, trimesh; print(torch.__version__, torch.version.cuda, torch.cuda.get_device_name(0)); assert torch.cuda.is_available()'
+SPARSE_ATTN_BACKEND=xformers "$PY" scripts/image_e2e_inference.py --help
+"$PY" scripts/ckpt_download.py
+```
+
+xFormers 0.0.29.post2 соответствует PyTorch 2.6.0/CUDA 12.4 (официальный индекс PyTorch). Сайт устанавливает SPARSE_ATTN_BACKEND=xformers в дочернем процессе. Если ошибка импорта или отсутствующая зависимость — прислать точную ошибку, не устанавливать полный CUDA стек вслепую. Проверка --help не гарантирует, что весь путь инференса работает; дополнительные runtime-зависимости могут проявиться на GPU. Путь Python сайта задаётся LATO_IMAGE_PYTHON в .env только если отличается от стандартного пути; LATO_IMAGE_REPO по умолчанию /opt/ai/LATO.2-image.
+
+После предыдущей неудачной установки проверить старое окружение, не удаляя пакеты и не переустанавливая torch:
+
+```bash
+/opt/ai/aivideosite/.venv/bin/python -m pip check
+/opt/ai/aivideosite/.venv/bin/python -c 'import fastapi, PIL, requests; print("site imports OK")'
+```
+
+Если есть ошибки — сначала выяснить, какие пакеты реально были изменены. Не менять существующее окружение ComfyUI или сайт вслепую.
 
 Первый запуск скачивает недостающие веса TRELLIS-image-large (только sparse-structure flow/decoder), BiRefNet и DINOv2 в ckpt. Сайт проверяет наличие Python, скрипта и шести LATO-чекпойнтов, но это не заменяет GPU-тест. BiRefNet использует доверенный код из своего модельного репозитория (trust_remote_code); перед коммерческой эксплуатацией проверьте версии и лицензии. Не запускайте вручную inference при работающих GPU-заданиях.
 

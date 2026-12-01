@@ -93,6 +93,8 @@ def generate_image_glb(source: Path, stage: Path, payload: dict[str, Any],
     env["CUDA_VISIBLE_DEVICES"] = "0"
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONNOUSERSITE"] = "1"
+    # Use the prebuilt xFormers wheel rather than compiling flash-attn.
+    env["SPARSE_ATTN_BACKEND"] = "xformers"
     env.pop("PYTHONPATH", None)
     env.pop("PYTHONHOME", None)
     log = stage / "image-inference.log"
