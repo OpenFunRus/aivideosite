@@ -177,21 +177,30 @@ VOICE_PRESET_GPU=1 bash scripts/setup_voice_presets.sh
 cat /opt/ai/aivideosite/data/.site_users.json
 ```
 
-Пример добавления четвёртого пользователя без изменения кода:
+Чтобы расширить существующие три профиля до пяти, откройте `/opt/ai/aivideosite/.env` и добавьте две записи (замените значения паролей на собственные уникальные пароли):
 
 ```dotenv
-SITE_USER4_ID=editor
-SITE_USER4_NAME=Editor
-SITE_USER4_PASSWORD=451923
+SITE_USER4_ID=user4
+SITE_USER4_NAME=Монтажёр
+SITE_USER4_PASSWORD=ЗАМЕНИТЕ_НА_УНИКАЛЬНЫЙ_ПАРОЛЬ_4
+SITE_USER5_ID=user5
+SITE_USER5_NAME=Оператор
+SITE_USER5_PASSWORD=ЗАМЕНИТЕ_НА_УНИКАЛЬНЫЙ_ПАРОЛЬ_5
 ```
 
-Либо одной переменной:
+Профили `user1`, `user2`, `user3` из `data/.site_users.json` сохранятся, их пароли не изменятся. ID должны быть уникальными; у каждого пользователя должен быть собственный, отличный от остальных пароль. Пустые `SITE_USER<N>_PASSWORD` пропускаются. Фактический список пользователей считывается при запуске приложения; после сохранения `.env` выполните:
+
+```bash
+sudo systemctl restart aivideosite.service
+```
+
+Если уже задана переменная `SITE_USERS_JSON`, она имеет приоритет над `SITE_USER<N>_*`: добавьте четвёртый и пятый профили прямо в JSON или удалите `SITE_USERS_JSON`, чтобы использовать нумерованные записи. Пример альтернативного формата:
 
 ```dotenv
-SITE_USERS_JSON=[{"id":"openfun","label":"OpenFun","password":"123456"},{"id":"editor","label":"Editor","password":"451923"}]
+SITE_USERS_JSON=[{"id":"user1","label":"OpenFun","password":"ПАРОЛЬ_1"},{"id":"user2","label":"Пользователь 2","password":"ПАРОЛЬ_2"},{"id":"user3","label":"Пользователь 3","password":"ПАРОЛЬ_3"},{"id":"user4","label":"Монтажёр","password":"ПАРОЛЬ_4"},{"id":"user5","label":"Оператор","password":"ПАРОЛЬ_5"}]
 ```
 
-Пароли должны быть уникальны. Старый `SITE_PASSWORD` больше не используется.
+Не публикуйте рабочий `.env` и `data/.site_users.json` в GitHub; реальные пароли должны оставаться только на сервере. Старый `SITE_PASSWORD` больше не используется.
 
 При `SESSION_SECRET=auto` приложение само создаёт случайный постоянный ключ в `data/.session_secret`. Проект рассчитан на локальную сеть и HTTP по IP:port.
 

@@ -38,5 +38,11 @@
         <span class="v2-user-avatar">{{ current_user.label[:1] | upper }}</span>
         <span><strong>{{ current_user.label }}</strong><small>{{ current_user.id }}</small></span>
       </div>
+      <form class="v2-logout-form" method="post" action="/logout">
+        <button class="v2-logout-button" type="submit" title="Выйти из аккаунта">
+          <svg class="icon" aria-hidden="true"><use href="/static/icons.svg#icon-logout"></use></svg>
+          <span>Выйти из аккаунта</span>
+        </button>
+      </form>
     </div>
   </aside>

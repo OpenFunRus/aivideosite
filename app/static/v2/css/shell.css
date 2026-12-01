@@ -16,6 +16,11 @@
 .v2-user strong,.v2-user small{display:block}
 .v2-user strong{font-size:13px}
 .v2-user small{font-size:11px;color:var(--muted);margin-top:2px}
+.v2-logout-form{margin-top:12px}
+.v2-logout-button{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:38px;padding:8px 12px;border:1px solid #343a50;border-radius:10px;background:#1a1e2b;color:#b9c0d2;font-size:12px;font-weight:600;cursor:pointer;transition:background .16s ease,border-color .16s ease,color .16s ease}
+.v2-logout-button .icon{width:17px;height:17px;flex-shrink:0}
+.v2-logout-button:hover{background:#292134;border-color:#78536d;color:#fff}
+.v2-logout-button:focus-visible{outline:2px solid #a895ff;outline-offset:3px}
 .v2-main{min-width:0;padding:28px clamp(24px,3.2vw,54px) 60px}
 .v2-topbar{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:28px}
 .v2-eyebrow,.v2-kicker{font-size:11px;font-weight:800;letter-spacing:.14em;color:#8e83cf}
