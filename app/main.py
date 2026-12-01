@@ -2123,6 +2123,11 @@ async def api_cancel_job(
 ):
     source=db.get_job(job_id,user_id)
     if source is None:raise HTTPException(404,"Задача не найдена.")
+    # LATO.2 runs in a separate Python child process from the Comfy node.
+    # A Comfy interrupt can return before the child releases VRAM; do not
+    # free the shared GPU reservation while that process can still be active.
+    if source["kind"] == MESH3D_KIND and source["status"] == "running":
+        raise HTTPException(409,"LATO.2 уже выполняется. Дождитесь окончания: безопасная остановка GPU-процесса пока не реализована.")
     job = db.request_cancel(job_id, user_id)
     if job is None:raise HTTPException(404,"Задача не найдена.")
     if job["status"]=="canceled" and source.get("gpu_target") and source["kind"] in {"generate", MESH3D_KIND}:
