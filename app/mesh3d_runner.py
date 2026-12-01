@@ -103,6 +103,11 @@ def process_mesh3d(
             f"На {gpu_label} недоступен LATO2Remesh. Установите ComfyUI-LATO2 "
             "и перезапустите соответствующий экземпляр ComfyUI."
         )
+    # This GPU lane is reserved exclusively for the current job. Unload H3
+    # checkpoints cached by the same ComfyUI instance before LATO's separate
+    # ~7GB CUDA process starts. A failed /free request is non-fatal.
+    progress(4, "Подготовка VRAM для LATO.2")
+    comfy.free_memory()
     stage = settings.comfyui_input_dir / "aivideosite3d" / job_id
     stage.mkdir(parents=True, exist_ok=True)
     staged_file = stage / "source.glb"
