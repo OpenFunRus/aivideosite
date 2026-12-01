@@ -1,0 +1,92 @@
+"""Offline regression checks for LATO.2 queue/workflow; no GPU or ComfyUI needed."""
+import os
+import struct
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+
+_testdir = tempfile.TemporaryDirectory(prefix="aivideosite-mesh3d-test-")
+os.environ.setdefault("DATA_DIR", _testdir.name)
+
+from app import db  # noqa: E402
+from app.main import app  # noqa: E402
+from app.mesh3d_runner import JOB_KIND, check_glb, workflow_for  # noqa: E402
+
+
+def fake_glb(path: Path) -> None:
+    payload = b'{"asset":{"version":"2.0"}}'
+    pad = b" " * ((4 - len(payload) % 4) % 4)
+    chunk = payload + pad
+    data = struct.pack("<4sII", b"glTF", 2, 20 + len(chunk))
+    data += struct.pack("<I4s", len(chunk), b"JSON") + chunk
+    path.write_bytes(data)
+
+
+class Mesh3DTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        db.init_db()
+
+    def test_api_routes_registered_without_legacy_video_routes(self):
+        names = {route.path for route in app.routes}
+        self.assertIn("/api/mesh3d/state", names)
+        self.assertIn("/api/mesh3d/generate", names)
+        self.assertIn("/api/mesh3d/assets/{asset_id}/file", names)
+        self.assertIn("/api/v2/generate", names)
+        self.assertIn("/api/v2/audio", names)
+
+    def test_lato_workflow_matches_node_inputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "one.glb"
+            fake_glb(path)
+            check_glb(path)
+            job_id = uuid.uuid4().hex
+            data = workflow_for(job_id, path, {"vertex_count": 1600, "seed": 42})
+            node = data["1"]
+            self.assertEqual(node["class_type"], "LATO2Remesh")
+            self.assertEqual(node["inputs"]["vertex_count"], 1600)
+            self.assertEqual(node["inputs"]["seed"], 42)
+            self.assertTrue(node["inputs"]["rebuild_surface"])
+            self.assertTrue(node["inputs"]["remove_inner_walls"])
+            self.assertEqual(node["inputs"]["input_path"], str(path))
+            self.assertIn(job_id, node["inputs"]["filename_prefix"])
+
+    def test_invalid_glb_and_vertex_count_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "one.glb"
+            path.write_bytes(b"not-a-glb")
+            with self.assertRaises(ValueError):
+                check_glb(path)
+            fake_glb(path)
+            for count in (0, 100, 5500):
+                with self.assertRaises(ValueError):
+                    workflow_for("id", path, {"vertex_count": count, "seed": 42})
+            with self.assertRaises(ValueError):
+                workflow_for("id", path, {"vertex_count": 1500, "seed": -2})
+
+    def test_mesh_jobs_use_gpu_lane_but_assets_are_separate(self):
+        job_id = uuid.uuid4().hex
+        owner = "meshtest_" + uuid.uuid4().hex[:8]
+        db.enqueue_job(
+            job_id, JOB_KIND, {"title": "LowPoly", "vertex_count": 1500, "seed": 42},
+            owner_id=owner, gpu_target="rtx3090",
+        )
+        claimed = db.claim_next_job({"generate", JOB_KIND}, gpu_target="rtx3090")
+        self.assertIsNotNone(claimed)
+        self.assertEqual(claimed["id"], job_id)
+        self.assertEqual(claimed["kind"], JOB_KIND)
+        asset_id = uuid.uuid4().hex
+        db.insert_mesh3d_asset(
+            asset_id=asset_id, job_id=job_id, owner_id=owner,
+            filename=asset_id + ".glb", title="LowPoly", vertices=1500, seed=42, size_bytes=123,
+        )
+        self.assertIsNone(db.get_mesh3d_asset(asset_id, "other_user"))
+        self.assertEqual(db.get_mesh3d_asset(asset_id, owner)["title"], "LowPoly")
+        self.assertEqual(len(db.list_mesh3d_assets(owner)), 1)
+        self.assertTrue(db.delete_mesh3d_asset(asset_id, owner))
+        db.mark_cancelled(job_id)
+
+
+if __name__ == "__main__":
+    unittest.main()
