@@ -183,11 +183,19 @@ class JobWorker(threading.Thread):
                 delete_result_for_job(str(job["id"]))
             db.mark_cancelled(job["id"])
         except Exception as exc:
+            if job["kind"] == MESH3D_KIND:
+                delete_result_for_job(str(job["id"]))
             if db.is_cancel_requested(job["id"]):
                 db.mark_cancelled(job["id"])
             else:
                 db.fail_job(job["id"], _format_error(exc))
         finally:
+            if job["kind"] == MESH3D_KIND:
+                latest = db.get_job(str(job["id"]))
+                if latest and latest["status"] in {"done", "canceled"}:
+                    source = Path(str((job.get("payload") or {}).get("mesh_source") or "")).resolve()
+                    if source.parent == settings.upload_dir.resolve():
+                        source.unlink(missing_ok=True)
             current = threading.current_thread()
             with self._lock:
                 self._active_threads.discard(current)
