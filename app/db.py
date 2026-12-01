@@ -89,6 +89,21 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_misc_presets_owner_created
                 ON misc_presets(owner_id, created_at DESC);
 
+            CREATE TABLE IF NOT EXISTS mesh3d_assets (
+                id TEXT PRIMARY KEY,
+                job_id TEXT NOT NULL UNIQUE,
+                owner_id TEXT NOT NULL,
+                filename TEXT NOT NULL UNIQUE,
+                title TEXT NOT NULL,
+                vertices INTEGER NOT NULL,
+                seed INTEGER NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_mesh3d_owner_created
+                ON mesh3d_assets(owner_id, created_at DESC);
+
             CREATE TABLE IF NOT EXISTS jobs (
                 id TEXT PRIMARY KEY,
                 owner_id TEXT NOT NULL DEFAULT 'user1',
@@ -518,6 +533,48 @@ def insert_media(
                 utcnow(),
             ),
         )
+
+
+def insert_mesh3d_asset(
+    *, asset_id: str, job_id: str, owner_id: str, filename: str,
+    title: str, vertices: int, seed: int, size_bytes: int,
+) -> None:
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO mesh3d_assets
+               (id,job_id,owner_id,filename,title,vertices,seed,size_bytes,created_at)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
+            (asset_id,job_id,owner_id,filename,title,vertices,seed,size_bytes,utcnow()),
+        )
+
+
+def list_mesh3d_assets(owner_id: str, limit: int = 100) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM mesh3d_assets WHERE owner_id=? ORDER BY created_at DESC LIMIT ?",
+            (owner_id, max(1,min(250,int(limit)))),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_mesh3d_asset(asset_id: str, owner_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM mesh3d_assets WHERE id=? AND owner_id=?", (asset_id,owner_id),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def mesh3d_asset_for_job(job_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM mesh3d_assets WHERE job_id=?", (job_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def delete_mesh3d_asset(asset_id: str, owner_id: str) -> bool:
+    with connect() as conn:
+        cursor=conn.execute("DELETE FROM mesh3d_assets WHERE id=? AND owner_id=?",(asset_id,owner_id))
+    return cursor.rowcount > 0
 
 
 def get_media(media_id: str, owner_id: str | None = None) -> dict[str, Any] | None:
