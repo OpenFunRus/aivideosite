@@ -92,7 +92,7 @@
         '<small>' + escapeHtml(job.stage || "") + '</small>' + error +
         (active ? '<div class="mesh3d-progress"><span style="width:' + p + '%"></span></div>' : "") +
         '</div><div class="mesh3d-item-actions">' +
-        (active ? '<button data-mesh3d-action="cancel">Отменить</button>' :
+        (job.status === "queued" ? '<button data-mesh3d-action="cancel">Отменить ожидание</button>' :
         job.status === "failed" ? '<button data-mesh3d-action="retry">Повторить</button>' : "") +
         (!active ? '<button data-mesh3d-action="dismiss">Убрать</button>' : "") +
         '</div></div>';
