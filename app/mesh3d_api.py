@@ -1,0 +1,128 @@
+"""Authenticated 3D mesh workbench API; reuse existing GPU reservations and SQLite jobs."""
+from __future__ import annotations
+
+import asyncio
+import shutil
+import uuid
+from pathlib import Path
+from typing import Callable
+
+from fastapi import Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+
+from . import db
+from .comfy import ComfyUIClient
+from .config import settings
+from .mesh3d_runner import (
+    JOB_KIND, MAX_INPUT_BYTES, MAX_VERTICES, MIN_VERTICES,
+    assets_dir, check_glb, mesh3d_ready,
+)
+
+
+def register_mesh3d_routes(
+    app,
+    require_user: Callable,
+    validate_gpu: Callable,
+    reserve_gpu: Callable,
+    release_gpu: Callable,
+) -> None:
+    """Register after app/main.py has defined auth and its GPU lease helpers."""
+
+    @app.get("/api/mesh3d/state")
+    async def mesh3d_state(owner_id: str = Depends(require_user)):
+        jobs = [
+            job for job in db.list_jobs(150, owner_id=owner_id)
+            if job["kind"] == JOB_KIND
+        ]
+        return {
+            "jobs": jobs[:70],
+            "assets": [
+                {**asset, "url": f"/api/mesh3d/assets/{asset['id']}/file"}
+                for asset in db.list_mesh3d_assets(owner_id)
+            ],
+        }
+
+    @app.post("/api/mesh3d/generate")
+    async def mesh3d_generate(
+        source: UploadFile = File(...),
+        title: str = Form("LowPoly-модель"),
+        vertex_count: int = Form(2000),
+        seed: int = Form(42),
+        gpu_target: str = Form(...),
+        owner_id: str = Depends(require_user),
+    ):
+        target = validate_gpu(gpu_target)
+        if not MIN_VERTICES <= vertex_count <= MAX_VERTICES:
+            raise HTTPException(422, "Вершин должно быть от 200 до 5000.")
+        if not 0 <= seed <= 2**31 - 1:
+            raise HTTPException(422, "Seed должен быть от 0 до 2147483647.")
+        name = title.strip()[:100] or "LowPoly-модель"
+        if Path(source.filename or "").suffix.lower() != ".glb":
+            raise HTTPException(415, "Первый этап поддерживает только файлы .glb.")
+        url = settings.comfyui_url if target == "rtx3090" else settings.comfyui_secondary_url
+        if not await asyncio.to_thread(mesh3d_ready, ComfyUIClient(url)):
+            raise HTTPException(503, f"На {target} не обнаружен узел LATO2Remesh. Установите расширение в ComfyUI.")
+
+        job_id = uuid.uuid4().hex
+        reserve_gpu(target, job_id)
+        destination = settings.upload_dir / f"mesh3d_{job_id}.glb"
+        try:
+            count = 0
+            with destination.open("wb") as stream:
+                while chunk := await source.read(1024 * 1024):
+                    count += len(chunk)
+                    if count > MAX_INPUT_BYTES:
+                        raise HTTPException(413, "GLB превышает лимит 100 МиБ.")
+                    stream.write(chunk)
+            try:
+                check_glb(destination)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+
+            db.enqueue_job(
+                job_id,
+                JOB_KIND,
+                {
+                    "title": name,
+                    "mesh_source": str(destination),
+                    "vertex_count": vertex_count,
+                    "seed": seed,
+                },
+                owner_id=owner_id,
+                gpu_target=target,
+            )
+        except Exception:
+            destination.unlink(missing_ok=True)
+            release_gpu(target, job_id)
+            raise
+        finally:
+            await source.close()
+        return {"ok": True, "job_id": job_id, "gpu_target": target}
+
+    @app.get("/api/mesh3d/assets/{asset_id}/file")
+    async def mesh3d_file(
+        asset_id: str,
+        download: bool = False,
+        owner_id: str = Depends(require_user),
+    ):
+        asset = db.get_mesh3d_asset(asset_id, owner_id)
+        if not asset:
+            raise HTTPException(404, "3D-модель не найдена.")
+        location = (assets_dir() / asset["filename"]).resolve()
+        if location.parent != assets_dir().resolve() or not location.is_file():
+            raise HTTPException(404, "Файл 3D-модели отсутствует.")
+        return FileResponse(
+            location, media_type="model/gltf-binary",
+            filename=f"{asset['title'][:45].replace('/', '-')}_{asset_id[:8]}.glb",
+            content_disposition_type="attachment" if download else "inline",
+        )
+
+    @app.delete("/api/mesh3d/assets/{asset_id}")
+    async def mesh3d_delete(asset_id: str, owner_id: str = Depends(require_user)):
+        asset = db.get_mesh3d_asset(asset_id, owner_id)
+        if not asset:
+            raise HTTPException(404, "3D-модель не найдена.")
+        if not db.delete_mesh3d_asset(asset_id, owner_id):
+            raise HTTPException(409, "Не удалось удалить модель.")
+        (assets_dir() / asset["filename"]).unlink(missing_ok=True)
+        return {"ok": True}
