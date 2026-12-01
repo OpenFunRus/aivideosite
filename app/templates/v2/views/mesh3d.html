@@ -1,0 +1,68 @@
+<section class="v2-view" data-v2-view="mesh3d">
+  <div class="v2-workspace mesh3d-workspace">
+    <div class="mesh3d-heading">
+      <div>
+        <span class="mesh3d-eyebrow">MYGOODCOLONY · 3D ASSET LAB</span>
+        <h2>Генерация LowPoly-моделей</h2>
+        <p>Превращаем исходную 3D-модель в лёгкий GLB через LATO.2 на ваших RTX 3090 / RTX 2080. Для видео используется та же общая система бронирования GPU.</p>
+      </div>
+      <span class="mesh3d-version">LATO.2 · MESH → MESH</span>
+    </div>
+
+    <div class="mesh3d-modes">
+      <button type="button" class="mesh3d-mode active" aria-current="true">▧ GLB → LowPoly <small>Рабочий режим</small></button>
+      <button type="button" class="mesh3d-mode" disabled title="Pixal3D Multi-View будет подключён отдельным этапом">▧ Изображения → 3D <small>Следующий этап · Pixal3D</small></button>
+      <button type="button" class="mesh3d-mode" disabled title="Отдельный модуль генерации по тексту ещё не подключён">✎ Текст → 3D <small>Позднее</small></button>
+    </div>
+
+    <form id="mesh3d-form" class="mesh3d-card">
+      <div class="mesh3d-card-title"><strong>Новая 3D-задача</strong><span>Геометрия без текстур и скелета</span></div>
+      <div class="mesh3d-grid">
+        <label class="mesh3d-field">
+          <span>Название ассета</span>
+          <input id="mesh3d-title" name="title" type="text" maxlength="100" placeholder="Например, Поселенец — мужчина" value="LowPoly-модель" required>
+        </label>
+        <label class="mesh3d-field">
+          <span>Исходный GLB</span>
+          <input id="mesh3d-file" name="source" type="file" accept=".glb,model/gltf-binary" required>
+          <small>Только бинарный glTF (.glb), до 100 МиБ. Исходная геометрия может быть плотной.</small>
+        </label>
+      </div>
+      <div class="mesh3d-grid">
+        <label class="mesh3d-field">
+          <span>Количество вершин: <output id="mesh3d-count-label">2000</output></span>
+          <input id="mesh3d-count" name="vertex_count" type="range" min="200" max="5000" step="50" value="2000">
+          <small>Рекомендуем 1 000–1 500 для предметов, 2 000–4 000 для персонажей.</small>
+        </label>
+        <label class="mesh3d-field">
+          <span>Seed</span>
+          <input id="mesh3d-seed" name="seed" type="number" min="0" max="2147483647" step="1" value="42" required>
+          <small>Для повторяемых экспериментов сохраняй один seed. Результат может различаться между GPU.</small>
+        </label>
+      </div>
+      <div class="mesh3d-gpu-head">
+        <strong>Выберите свободную видеокарту</strong>
+        <button type="button" id="mesh3d-refresh" class="mesh3d-link">↻ Обновить</button>
+      </div>
+      <div class="mesh3d-gpu-options" id="mesh3d-gpus" role="group" aria-label="Выбор GPU">
+        <button type="button" class="mesh3d-gpu" data-mesh3d-gpu="rtx3090" disabled>RTX 3090 <small>Проверяем…</small></button>
+        <button type="button" class="mesh3d-gpu" data-mesh3d-gpu="rtx2080" disabled>RTX 2080 <small>Проверяем…</small></button>
+      </div>
+      <p class="mesh3d-note" id="mesh3d-info">Установите ComfyUI-LATO2 в общий каталог custom_nodes и перезапустите оба ComfyUI.</p>
+      <div class="mesh3d-actions">
+        <button id="mesh3d-submit" class="mesh3d-submit" type="submit" disabled>Сгенерировать LowPoly GLB</button>
+        <span id="mesh3d-submit-status" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+
+    <div class="mesh3d-card">
+      <div class="mesh3d-card-title"><strong>Мои 3D-задачи</strong><button type="button" id="mesh3d-refresh-jobs" class="mesh3d-link">↻ Обновить</button></div>
+      <div class="mesh3d-job-list" id="mesh3d-jobs"><p class="mesh3d-empty">Задач пока нет.</p></div>
+    </div>
+
+    <div class="mesh3d-card">
+      <div class="mesh3d-card-title"><strong>Библиотека GLB</strong><span id="mesh3d-assets-count">0 моделей</span></div>
+      <div class="mesh3d-asset-list" id="mesh3d-assets"><p class="mesh3d-empty">Готовые файлы появятся здесь.</p></div>
+    </div>
+  </div>
+</section>
