@@ -18,6 +18,7 @@ from . import db
 from .comfy import ComfyUIClient, ComfyUICancelled
 from .ai_repair import assembly_command
 from .config import settings
+from .mesh3d_runner import JOB_KIND as MESH3D_KIND, process_mesh3d, delete_result_for_job
 
 
 class JobCancelled(RuntimeError):
@@ -46,7 +47,7 @@ def _release_video_reservation(gpu_index:int,reservation_id:str)->None:
 
 
 class JobWorker(threading.Thread):
-    VIDEO_GENERATION_KINDS = {"generate"}
+    VIDEO_GENERATION_KINDS = {"generate", MESH3D_KIND}
     CPU_KINDS = {"editor_export", "repair_export"}
 
     def __init__(self) -> None:
@@ -168,14 +169,18 @@ class JobWorker(threading.Thread):
             if gpu_label:
                 db.update_job(
                     job["id"],
-                    stage=f"H3 · {gpu_label}: запуск",
+                    stage=f"{'3D LATO.2' if job['kind'] == MESH3D_KIND else 'H3'} · {gpu_label}: запуск",
                 )
             media_id = self._process(job, comfy=comfy, gpu_label=gpu_label)
             if db.is_cancel_requested(job["id"]) or not db.complete_job(job["id"], media_id):
                 if media_id:
                     _discard_cancelled_result(str(media_id), str(job.get("owner_id") or "user1"))
+                if job["kind"] == MESH3D_KIND:
+                    delete_result_for_job(str(job["id"]))
                 db.mark_cancelled(job["id"])
         except (JobCancelled, ComfyUICancelled):
+            if job["kind"] == MESH3D_KIND:
+                delete_result_for_job(str(job["id"]))
             db.mark_cancelled(job["id"])
         except Exception as exc:
             if db.is_cancel_requested(job["id"]):
@@ -208,6 +213,18 @@ class JobWorker(threading.Thread):
             if comfy is None or not gpu_label:
                 raise RuntimeError("H3 generation was dispatched without a GPU backend.")
             return self._generate(job, comfy, gpu_label)
+        if kind == MESH3D_KIND:
+            if comfy is None or not gpu_label:
+                raise RuntimeError("3D task was dispatched without a GPU backend.")
+            def mesh_progress(value: float, stage: str) -> None:
+                self._check_cancel(job["id"])
+                db.update_job(job["id"], progress=value, stage=f"3D · {gpu_label}: {stage}")
+            process_mesh3d(
+                job, comfy, gpu_label, mesh_progress,
+                on_prompt_id=lambda value: db.update_job(job["id"], external_id=value),
+                should_cancel=lambda: db.is_cancel_requested(job["id"]),
+            )
+            return None
         if kind == "editor_export":
             return self._editor_export(job)
         if kind == "repair_export":
