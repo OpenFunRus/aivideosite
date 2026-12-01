@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -71,7 +72,7 @@ def _run(command: list[str], repo: Path, env: dict[str, str], log: Path,
         with log.open("rb") as stream:
             stream.seek(max(0, log.stat().st_size - 4000))
             tail = stream.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"LATO.2 Image-to-Mesh: код {result.returncode}\\n{tail}")
+        raise RuntimeError(f"LATO.2 Image-to-Mesh: код {result.returncode}\n{tail}")
 
 
 def generate_image_glb(source: Path, stage: Path, payload: dict[str, Any],
@@ -86,7 +87,6 @@ def generate_image_glb(source: Path, stage: Path, payload: dict[str, Any],
     outputs = stage / "results"
     inputs.mkdir(parents=True, exist_ok=True)
     outputs.mkdir(parents=True, exist_ok=True)
-    import shutil
     shutil.copyfile(source, inputs / ("source" + source.suffix.lower()))
     env = os.environ.copy()
     # Same CUDA ordinal as the existing primary ComfyUI service.
@@ -102,7 +102,7 @@ def generate_image_glb(source: Path, stage: Path, payload: dict[str, Any],
         with log.open("rb") as stream:
             stream.seek(max(0, log.stat().st_size - 3000))
             tail = stream.read().decode("utf-8", errors="replace")
-        raise RuntimeError("LATO.2 не создала сетку с гранями.\\n" + tail)
+        raise RuntimeError("LATO.2 не создала сетку с гранями.\n" + tail)
     glb = outputs / "source.glb"
     # OBJ is the upstream Y-up output. Convert without rotating or decimating.
     conversion = (

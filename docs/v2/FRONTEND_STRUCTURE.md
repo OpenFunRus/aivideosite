@@ -18,7 +18,7 @@ The V2 architecture is the primary supported frontend and is served at `/` (`/v2
 
 ### Current views
 - `views/create.html` — the single **Видео** generator, including optional driving-audio block.
-- `views/mesh3d.html` — separate LowPoly 3D workspace (GLB → LATO.2 → GLB), no video editor coupling.
+- `views/mesh3d.html` — separate LowPoly 3D workspace (GLB → LowPoly; Image → LowPoly), no video editor coupling.
 - `views/library.html`
 - `views/queue.html`
 - `views/editor.html`
@@ -38,7 +38,7 @@ There is no separate V2 `views/audio.html`.
 - `js/create.js` — unified Video prompt, First/Last, Magic Wand and conditional submit.
 - `js/instruction.js` — guide copy.
 - `js/bootstrap.js` — startup/polling/draft restore.
-- `js/workspaces/mesh3d.js` — GPU choice, GLB uploads, 3D task and asset controls.
+- `js/workspaces/mesh3d.js` — GPU choice, GLB/image uploads, 3D mode selector, task and asset controls.
 
 ### Workspaces
 - `js/workspaces/core.js` — shared media/state refresh and helpers.
@@ -78,7 +78,7 @@ The retired `js/workspaces/generators.js` is not part of current V2.
 - The 3D workspace is a new V2 view, not a second video generator.
 - `app/mesh3d_api.py` registers authenticated `/api/mesh3d/*` routes; `app/mesh3d_runner.py` runs the `LATO2Remesh` ComfyUI workflow.
 - Jobs reuse the site GPU reservation and worker lanes, while 3D assets live in a separate SQLite table/directory and do not enter the MP4 editor.
-- Initial mode is GLB → LowPoly only. Pixal3D Multi-View and text-to-3D are not yet connected. See `docs/LOWPOLY_ASSET_PIPELINE.md`.
+- Both GLB → LowPoly and single-image → LowPoly are connected in code. The latter uses an isolated upstream LATO.2 subprocess via `app/mesh3d_image.py`, restricted to RTX3090 for initial testing. Text-to-3D and Multi-View are out of scope. See `docs/LOWPOLY_ASSET_PIPELINE.md`.
 
 ## Unified Video rule
 
