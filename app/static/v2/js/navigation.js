@@ -6,6 +6,7 @@
 
   const titleMap = {
     create: "Видео",
+    mesh3d: "3D-модели",
     library: "Библиотека",
     repair: "Исправить",
     editor: "Монтаж",
