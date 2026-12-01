@@ -195,6 +195,9 @@ def process_mesh3d(
         except Exception:
             final_path.unlink(missing_ok=True)
             raise
+        # The result is safely copied into our independent asset library;
+        # avoid accumulating a second copy in ComfyUI/output/lato2.
+        source_result.unlink(missing_ok=True)
         progress(100, "LowPoly GLB готов")
     finally:
         shutil.rmtree(stage, ignore_errors=True)
