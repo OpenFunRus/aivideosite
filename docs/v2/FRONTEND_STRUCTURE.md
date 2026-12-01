@@ -18,6 +18,7 @@ The V2 architecture is the primary supported frontend and is served at `/` (`/v2
 
 ### Current views
 - `views/create.html` — the single **Видео** generator, including optional driving-audio block.
+- `views/mesh3d.html` — separate LowPoly 3D workspace (GLB → LATO.2 → GLB), no video editor coupling.
 - `views/library.html`
 - `views/queue.html`
 - `views/editor.html`
@@ -37,6 +38,7 @@ There is no separate V2 `views/audio.html`.
 - `js/create.js` — unified Video prompt, First/Last, Magic Wand and conditional submit.
 - `js/instruction.js` — guide copy.
 - `js/bootstrap.js` — startup/polling/draft restore.
+- `js/workspaces/mesh3d.js` — GPU choice, GLB uploads, 3D task and asset controls.
 
 ### Workspaces
 - `js/workspaces/core.js` — shared media/state refresh and helpers.
@@ -68,7 +70,15 @@ The retired `js/workspaces/generators.js` is not part of current V2.
 - `css/workspaces/chat.css`
 - `css/workspaces/system.css`
 - `css/workspaces/editor.css`
+- `css/workspaces/mesh3d.css` — isolated responsive 3D workspace styles.
 - `css/workspaces/responsive.css`
+
+## Separate 3D rule
+
+- The 3D workspace is a new V2 view, not a second video generator.
+- `app/mesh3d_api.py` registers authenticated `/api/mesh3d/*` routes; `app/mesh3d_runner.py` runs the `LATO2Remesh` ComfyUI workflow.
+- Jobs reuse the site GPU reservation and worker lanes, while 3D assets live in a separate SQLite table/directory and do not enter the MP4 editor.
+- Initial mode is GLB → LowPoly only. Pixal3D Multi-View and text-to-3D are not yet connected. See `docs/LOWPOLY_ASSET_PIPELINE.md`.
 
 ## Unified Video rule
 
