@@ -1,0 +1,36 @@
+.mesh3d-workspace{max-width:1220px;margin:0 auto;display:flex;flex-direction:column;gap:18px;padding:4px 0 32px}
+.mesh3d-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}
+.mesh3d-eyebrow{font-size:10px;font-weight:800;letter-spacing:.14em;color:#9a8bff}
+.mesh3d-heading h2{margin:8px 0;font-size:25px;letter-spacing:-.04em}
+.mesh3d-heading p{max-width:720px;color:var(--muted);font-size:13px;line-height:1.55;margin:0}
+.mesh3d-version{white-space:nowrap;border:1px solid #44406b;border-radius:9px;padding:9px 12px;color:#c5bafa;font-size:11px;font-weight:750}
+.mesh3d-modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.mesh3d-mode{display:flex;flex-direction:column;align-items:flex-start;gap:6px;border-radius:12px;padding:15px 16px;text-align:left;background:#181b28;border:1px solid #373c50;font-weight:750;font-size:13px}
+.mesh3d-mode small{color:#a6aec1;font-size:10px;font-weight:500}.mesh3d-mode.active{background:#272046;border-color:#785de2;color:#fff}.mesh3d-mode:disabled{opacity:.55;cursor:not-allowed}
+.mesh3d-card{border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,#1b1e2b,#141722);padding:21px}
+.mesh3d-card-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:20px}.mesh3d-card-title strong{font-size:15px}.mesh3d-card-title span{font-size:11px;color:var(--muted)}
+.mesh3d-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:16px 0}
+.mesh3d-field{display:flex;flex-direction:column;gap:9px;min-width:0}.mesh3d-field>span{font-size:12px;font-weight:750}.mesh3d-field input[type=text],.mesh3d-field input[type=number]{background:#0f111b;color:#f1f0ff;border:1px solid #3a4155;border-radius:9px;min-height:44px;padding:10px 12px;width:100%}
+.mesh3d-field input[type=file]{background:#10131f;color:#c2cce0;border:1px dashed #575172;border-radius:9px;padding:14px;width:100%;font-size:12px}
+.mesh3d-field input[type=range]{width:100%;accent-color:#886bfb}.mesh3d-field small{color:#929aaf;font-size:11px;line-height:1.45}
+.mesh3d-gpu-head{display:flex;align-items:center;justify-content:space-between;margin:20px 0 12px;font-size:12px}
+.mesh3d-link{border:0;background:transparent;color:#baabff;cursor:pointer;font-size:12px;font-weight:700}
+.mesh3d-gpu-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.mesh3d-gpu{background:#141a28;border:1px solid #363d54;border-radius:12px;min-height:70px;text-align:left;padding:13px 15px;font-weight:800;cursor:pointer}
+.mesh3d-gpu small{display:block;color:#9ba6bc;font-weight:500;margin-top:5px;font-size:11px}
+.mesh3d-gpu.available{border-color:#3e795d}.mesh3d-gpu.chosen{border-color:#8f73ff;background:#2c2450;box-shadow:0 0 0 1px #8f73ff55}
+.mesh3d-gpu:disabled{opacity:.53;cursor:not-allowed}
+.mesh3d-note{color:#969eb0;font-size:11px;line-height:1.6;margin:13px 0 17px}
+.mesh3d-actions{display:flex;align-items:center;gap:15px;flex-wrap:wrap}
+.mesh3d-submit{min-height:44px;background:linear-gradient(120deg,#8866fe,#6147d5);border:0;border-radius:10px;padding:12px 20px;font-size:13px;font-weight:750;cursor:pointer}
+.mesh3d-submit:disabled{cursor:not-allowed;opacity:.42}
+#mesh3d-submit-status{font-size:11px;color:#bbc4d7}
+.mesh3d-job-list,.mesh3d-asset-list{display:flex;flex-direction:column;gap:10px}
+.mesh3d-list-item{padding:14px;border:1px solid #32394d;border-radius:11px;background:#121721;display:flex;justify-content:space-between;align-items:center;gap:14px}
+.mesh3d-list-item strong{display:block;font-size:12px}.mesh3d-list-item small{display:block;color:#a6adbe;font-size:11px;margin-top:6px;line-height:1.5;overflow-wrap:anywhere}
+.mesh3d-item-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mesh3d-item-actions button,.mesh3d-item-actions a{font-size:11px;font-weight:700;color:#e3defe;border:1px solid #504873;border-radius:8px;padding:9px 11px;background:#28213e;cursor:pointer}
+.mesh3d-item-actions button:disabled{opacity:.4;cursor:not-allowed}
+.mesh3d-progress{height:5px;background:#292d44;border-radius:4px;margin-top:11px;overflow:hidden}.mesh3d-progress>span{height:100%;background:#a18af7;display:block}
+.mesh3d-empty{color:#9ba2b5;font-size:12px}.mesh3d-error{color:#ffa5af!important}
+@media(max-width:800px){.mesh3d-heading{flex-direction:column}.mesh3d-modes,.mesh3d-grid{grid-template-columns:1fr}.mesh3d-gpu-options{grid-template-columns:1fr}.mesh3d-list-item{align-items:flex-start;flex-direction:column}.mesh3d-version{white-space:normal}}
