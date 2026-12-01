@@ -38,6 +38,8 @@ from .comfy import ComfyUIClient
 from .h3_references import build_reference_prompt, validate_reference_items
 from .ai_repair import prepare_ai_inputs, splice_canvas_size
 from .worker import JobWorker, probe_duration, probe_video_size, probe_has_audio, run_command
+from .mesh3d_api import register_mesh3d_routes
+from .mesh3d_runner import JOB_KIND as MESH3D_KIND
 
 
 @asynccontextmanager
@@ -1034,6 +1036,11 @@ def _v2_reserve_gpu(target:str,job_id:str)->None:
 
 def _v2_release_gpu(target:object,job_id:str)->None:
     local_assistant.release_video_gpu(target,job_id)
+
+
+# Reuse authentication and the same atomic GPU reservations as H3/Gemma.
+# The separate 3D routes intentionally do not modify video endpoints.
+register_mesh3d_routes(app, require_user, _v2_gpu_target, _v2_reserve_gpu, _v2_release_gpu)
 
 
 def _v2_resolution(quality: str, ratio: str) -> tuple[int, int]:
@@ -2118,10 +2125,10 @@ async def api_cancel_job(
     if source is None:raise HTTPException(404,"Задача не найдена.")
     job = db.request_cancel(job_id, user_id)
     if job is None:raise HTTPException(404,"Задача не найдена.")
-    if job["status"]=="canceled" and source.get("gpu_target") and source["kind"]=="generate":
+    if job["status"]=="canceled" and source.get("gpu_target") and source["kind"] in {"generate", MESH3D_KIND}:
         _v2_release_gpu(source["gpu_target"],job_id)
 
-    if job["status"] == "running" and job["kind"] == "generate":
+    if job["status"] == "running" and job["kind"] in {"generate", MESH3D_KIND}:
         request.app.state.worker.cancel_job(
             job_id,
             str(job.get("external_id")) if job.get("external_id") else None,
@@ -2140,7 +2147,7 @@ async def api_retry_job(
         raise HTTPException(404, "Задача не найдена.")
     if source["status"] != "failed":
         raise HTTPException(409, "Повторить можно только задачу с ошибкой.")
-    if source["kind"] not in {"generate", "editor_export", "repair_export"}:
+    if source["kind"] not in {"generate", MESH3D_KIND, "editor_export", "repair_export"}:
         raise HTTPException(409, "Этот тип задачи больше не поддерживается.")
 
     payload = source.get("payload") or {}
@@ -2148,6 +2155,10 @@ async def api_retry_job(
     for path in payload.get("images") or []:
         if not Path(path).is_file():
             missing.append(str(path))
+    if source["kind"] == MESH3D_KIND:
+        model_path = Path(str(payload.get("mesh_source") or "")).resolve()
+        if model_path.parent != settings.upload_dir.resolve() or not model_path.is_file():
+            missing.append("Исходный GLB отсутствует.")
     for item in payload.get("references") or []:
         if isinstance(item, dict) and item.get("path") and not Path(str(item["path"])).is_file():
             missing.append(str(item["path"]))
@@ -2186,12 +2197,22 @@ async def api_retry_job(
         )
 
     new_job_id=uuid.uuid4().hex
-    if source["kind"] == "generate":
+    if source["kind"] in {"generate", MESH3D_KIND}:
         gpu_target=str(source.get("gpu_target") or "rtx3090")
         _v2_reserve_gpu(gpu_target,new_job_id)
+        copied_source = None
         try:
-            db.clone_failed_job(job_id,new_job_id)
+            if source["kind"] == MESH3D_KIND:
+                old_path = Path(str(payload["mesh_source"])).resolve()
+                copied_source = settings.upload_dir / f"mesh3d_{new_job_id}.glb"
+                shutil.copyfile(old_path, copied_source)
+                new_payload = {**payload, "mesh_source": str(copied_source)}
+                db.enqueue_job(new_job_id,MESH3D_KIND,new_payload,owner_id=user_id,gpu_target=gpu_target)
+            else:
+                db.clone_failed_job(job_id,new_job_id)
         except Exception:
+            if copied_source is not None:
+                copied_source.unlink(missing_ok=True)
             _v2_release_gpu(gpu_target,new_job_id)
             raise
         return {"ok":True,"job_id":new_job_id,"gpu_target":gpu_target}
@@ -2224,7 +2245,7 @@ async def api_clear_jobs(
 ):
     jobs = db.clear_nonrunning_jobs(user_id)
     for job in jobs:
-        if job.get("status")=="queued" and job.get("kind")=="generate" and job.get("gpu_target"):
+        if job.get("status")=="queued" and job.get("kind") in {"generate", MESH3D_KIND} and job.get("gpu_target"):
             _v2_release_gpu(job["gpu_target"],str(job["id"]))
         _cleanup_job_uploads(job)
     counts = db.state_counts(user_id)
@@ -2802,6 +2823,8 @@ async def save_upload(
 def _cleanup_job_uploads(job: dict) -> None:
     payload = job.get("payload") or {}
     paths = list(payload.get("images") or [])
+    if job.get("kind") == MESH3D_KIND and payload.get("mesh_source"):
+        paths.append(payload["mesh_source"])
     for item in payload.get("references") or []:
         if isinstance(item, dict) and item.get("temporary") and item.get("path"):
             paths.append(item["path"])
