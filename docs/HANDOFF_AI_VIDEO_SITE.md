@@ -100,6 +100,18 @@ Do not merge V2 back into a giant JS/CSS monolith.
 
 ## 4. Main workspaces
 
+### 3D-модели — новый независимый режим
+
+- Отдельная V2 вкладка `mesh3d` и форма GLB → LowPoly на базе ComfyUI-LATO2;
+- выбор RTX3090/RTX2080 через прежние атомарные GPU-бронирования; изоляция результатов по владельцу;
+- output: GLB без UV/текстур/рига, отдельная библиотека `mesh3d_assets`, не смешивать с MP4;
+- исходники: `app/mesh3d_api.py`, `app/mesh3d_runner.py`, `views/mesh3d.html`, `js/workspaces/mesh3d.js`, `css/workspaces/mesh3d.css`;
+- инструкции и тесты Ubuntu: `docs/LOWPOLY_ASSET_PIPELINE.md`;
+- по изображениям / Multi-View / тексту 3D-генерации пока **нет** — это последующие этапы.
+- GPU-runtime и внешний вид вкладки пока не проверялись.
+
+
+
 ### Видео
 
 One generator page for all current H3 generation.
