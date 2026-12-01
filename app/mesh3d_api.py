@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
 import uuid
 from pathlib import Path
 from typing import Callable
@@ -30,10 +29,20 @@ def register_mesh3d_routes(
 
     @app.get("/api/mesh3d/state")
     async def mesh3d_state(owner_id: str = Depends(require_user)):
-        jobs = [
-            job for job in db.list_jobs(150, owner_id=owner_id)
-            if job["kind"] == JOB_KIND
-        ]
+        jobs = []
+        for job in db.list_jobs(150, owner_id=owner_id):
+            if job["kind"] != JOB_KIND:
+                continue
+            payload = job.get("payload") or {}
+            jobs.append({
+                "id": job["id"], "status": job["status"], "error": job.get("error"),
+                "stage": job.get("stage"), "progress": job.get("progress"),
+                "gpu_target": job.get("gpu_target"), "created_at": job.get("created_at"),
+                "payload": {
+                    "title": payload.get("title"),
+                    "vertex_count": payload.get("vertex_count"), "seed": payload.get("seed"),
+                },
+            })
         return {
             "jobs": jobs[:70],
             "assets": [
