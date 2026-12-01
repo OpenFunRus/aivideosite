@@ -15,6 +15,10 @@
   const jobs = qs("#mesh3d-jobs");
   const assets = qs("#mesh3d-assets");
   const buttons = Array.from(root.querySelectorAll("[data-mesh3d-gpu]"));
+  const modes = Array.from(root.querySelectorAll("[data-mesh3d-mode]"));
+  let mode = "mesh";
+  let imageReady = false;
+  let slots = new Map();
   let selected = "";
   let submitting = false;
   let polling = false;
@@ -23,29 +27,58 @@
   count.addEventListener("input", () => { countLabel.textContent = count.value; });
 
   const setSubmitState = () => {
-    submit.disabled = submitting || !selected || !file.files?.length;
+    submit.disabled = submitting || !selected || !file.files?.length || (mode === "image" && !imageReady);
   };
   file.addEventListener("change", setSubmitState);
+
+  const renderSlots = () => {
+    for (const button of buttons) {
+      const target = button.dataset.mesh3dGpu;
+      const slot = slots.get(target);
+      const supported = mode === "mesh" || (target === "rtx3090" && imageReady);
+      const available = !!slot?.available && supported;
+      button.disabled = !available || submitting;
+      button.classList.toggle("available", available);
+      if (!available && selected === target) selected = "";
+      button.classList.toggle("chosen", selected === target);
+      const label = button.querySelector("small");
+      if (label) label.textContent = !supported
+        ? (target === "rtx2080" ? "Image-to-Mesh пока только на RTX 3090" : "Image-to-Mesh не установлен")
+        : available ? "Свободна · нажмите для выбора" : String(slot?.reason || "Занята / недоступна").slice(0, 110);
+    }
+    qs("#mesh3d-info").textContent = mode === "mesh"
+      ? "LATO.2 Remesh · геометрия без текстур и скелета."
+      : imageReady ? "Image-to-Mesh · один ракурс; форма с обратной стороны генерируется."
+                   : "Установите оригинальную LATO.2 Image-to-Mesh по инструкции на сервере.";
+    setSubmitState();
+  };
+  modes.forEach(button => button.addEventListener("click", () => {
+    if (submitting) return;
+    mode = button.dataset.mesh3dMode;
+    modes.forEach(b => {
+      b.classList.toggle("active", b === button);
+      b.setAttribute("aria-pressed", String(b === button));
+    });
+    file.value = "";
+    selected = "";
+    file.accept = mode === "mesh" ? ".glb,model/gltf-binary" : ".png,.jpg,.jpeg,.webp";
+    qs("#mesh3d-file-label").textContent = mode === "mesh" ? "Исходный GLB" : "Изображение объекта";
+    qs("#mesh3d-file-help").textContent = mode === "mesh" ? "GLB до 100 МиБ." : "PNG, JPEG или WebP · одно изображение, желательно на простом фоне.";
+    renderSlots();
+    refreshData();
+    updateSlots();
+  }));
 
   const updateSlots = async () => {
     if (polling) return;
     polling = true;
     try {
       const data = await fetchJson("/api/v2/gpu-slots");
-      const map = new Map((data.slots || []).map((s) => [String(s.target), s]));
-      for (const button of buttons) {
-        const target = button.dataset.mesh3dGpu;
-        const slot = map.get(target);
-        const available = !!slot?.available;
-        button.disabled = !available || submitting;
-        button.classList.toggle("available", available);
-        if (!available && selected === target) selected = "";
-        button.classList.toggle("chosen", selected === target);
-        const label = button.querySelector("small");
-        if (label) label.textContent = available ? "Свободна · нажмите для выбора" : String(slot?.reason || "Занята / недоступна").slice(0, 110);
-      }
+      slots = new Map((data.slots || []).map(s => [String(s.target), s]));
+      renderSlots();
     } catch (error) {
       selected = "";
+      slots = new Map();
       buttons.forEach((b) => {
         b.disabled = true;
         b.classList.remove("chosen", "available");
@@ -87,7 +120,7 @@
       const active = job.status === "running" || job.status === "queued";
       return '<div class="mesh3d-list-item" data-mesh3d-job="' + escapeHtml(job.id) + '">' +
         '<div style="min-width:0;flex:1"><strong>' + escapeHtml(title) + '</strong>' +
-        '<small>' + escapeHtml(displayState(job)) + ' · ' + escapeHtml(job.gpu_target || "") +
+        '<small>' + (job.payload?.mode === "image" ? "Image → LowPoly" : "GLB → LowPoly") + ' · ' + escapeHtml(displayState(job)) + ' · ' + escapeHtml(job.gpu_target || "") +
         ' · ' + escapeHtml(fmtDate(job.created_at)) + '</small>' +
         '<small>' + escapeHtml(job.stage || "") + '</small>' + error +
         (active ? '<div class="mesh3d-progress"><span style="width:' + p + '%"></span></div>' : "") +
@@ -103,7 +136,7 @@
     assets.innerHTML = items.length ? items.map((item) =>
       '<div class="mesh3d-list-item" data-mesh3d-asset="' + escapeHtml(item.id) + '">' +
       '<div><strong>' + escapeHtml(item.title) + '</strong><small>' +
-      escapeHtml(String(item.vertices)) + ' вершин · seed ' + escapeHtml(String(item.seed)) +
+      'Цель: ' + escapeHtml(String(item.vertices)) + ' вершин · seed ' + escapeHtml(String(item.seed)) +
       ' · ' + escapeHtml(fmtDate(item.created_at)) + '</small></div>' +
       '<div class="mesh3d-item-actions"><a href="' + escapeHtml(item.url) + '?download=true">Скачать GLB</a>' +
       '<button data-mesh3d-action="delete-asset">Удалить</button></div></div>'
@@ -115,6 +148,8 @@
     loading = true;
     try {
       const data = await fetchJson("/api/mesh3d/state");
+      imageReady = data.image_ready === true;
+      renderSlots();
       renderJobs(data.jobs || []);
       renderAssets(data.assets || []);
     } catch (error) {
@@ -130,8 +165,9 @@
     const target = selected;
     const data = new FormData(form);
     data.set("gpu_target", target);
+    data.set("mode", mode);
     submitting = true;
-    status.textContent = "Загружаем GLB и резервируем GPU…";
+    status.textContent = "Загружаем исходник и резервируем GPU…";
     setSubmitState();
     try {
       const result = await fetchJson("/api/mesh3d/generate", { method: "POST", body: data });

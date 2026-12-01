@@ -2163,7 +2163,7 @@ async def api_retry_job(
     if source["kind"] == MESH3D_KIND:
         model_path = Path(str(payload.get("mesh_source") or "")).resolve()
         if model_path.parent != settings.upload_dir.resolve() or not model_path.is_file():
-            missing.append("Исходный GLB отсутствует.")
+            missing.append("Исходный 3D-файл или изображение отсутствует.")
     for item in payload.get("references") or []:
         if isinstance(item, dict) and item.get("path") and not Path(str(item["path"])).is_file():
             missing.append(str(item["path"]))
@@ -2209,7 +2209,7 @@ async def api_retry_job(
         try:
             if source["kind"] == MESH3D_KIND:
                 old_path = Path(str(payload["mesh_source"])).resolve()
-                copied_source = settings.upload_dir / f"mesh3d_{new_job_id}.glb"
+                copied_source = settings.upload_dir / f"mesh3d_{new_job_id}{old_path.suffix.lower()}"
                 shutil.copyfile(old_path, copied_source)
                 new_payload = {**payload, "mesh_source": str(copied_source)}
                 db.enqueue_job(new_job_id,MESH3D_KIND,new_payload,owner_id=user_id,gpu_target=gpu_target)

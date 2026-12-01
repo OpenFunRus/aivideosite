@@ -4,15 +4,14 @@
       <div>
         <span class="mesh3d-eyebrow">MYGOODCOLONY · 3D ASSET LAB</span>
         <h2>Генерация LowPoly-моделей</h2>
-        <p>Превращаем исходную 3D-модель в лёгкий GLB через LATO.2 на ваших RTX 3090 / RTX 2080. Для видео используется та же общая система бронирования GPU.</p>
+        <p>Создаём лёгкую геометрию из изображения или готового GLB через LATO.2. Общая очередь и бронирование GPU с видео и Gemma.</p>
       </div>
-      <span class="mesh3d-version">LATO.2 · MESH → MESH</span>
+      <span class="mesh3d-version">LATO.2 · LOWPOLY</span>
     </div>
 
     <div class="mesh3d-modes">
-      <button type="button" class="mesh3d-mode active" aria-current="true">▧ GLB → LowPoly <small>Рабочий режим</small></button>
-      <button type="button" class="mesh3d-mode" disabled title="Pixal3D Multi-View будет подключён отдельным этапом">▧ Изображения → 3D <small>Следующий этап · Pixal3D</small></button>
-      <button type="button" class="mesh3d-mode" disabled title="Отдельный модуль генерации по тексту ещё не подключён">✎ Текст → 3D <small>Позднее</small></button>
+      <button type="button" class="mesh3d-mode active" data-mesh3d-mode="mesh" aria-pressed="true">▧ GLB → LowPoly <small>Перестройка геометрии</small></button>
+      <button type="button" class="mesh3d-mode" data-mesh3d-mode="image" aria-pressed="false">▧ Изображение → LowPoly <small>Оригинальная LATO.2 · RTX 3090</small></button>
     </div>
 
     <form id="mesh3d-form" class="mesh3d-card">
@@ -23,9 +22,9 @@
           <input id="mesh3d-title" name="title" type="text" maxlength="100" placeholder="Например, Поселенец — мужчина" value="LowPoly-модель" required>
         </label>
         <label class="mesh3d-field">
-          <span>Исходный GLB</span>
+          <span id="mesh3d-file-label">Исходный GLB</span>
           <input id="mesh3d-file" name="source" type="file" accept=".glb,model/gltf-binary" required>
-          <small>Только бинарный glTF (.glb), до 100 МиБ. Исходная геометрия может быть плотной.</small>
+          <small id="mesh3d-file-help">Только бинарный glTF (.glb), до 100 МиБ. Исходная геометрия может быть плотной.</small>
         </label>
       </div>
       <div class="mesh3d-grid">

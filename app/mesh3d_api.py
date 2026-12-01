@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 from . import db
 from .comfy import ComfyUIClient
 from .config import settings
+from .mesh3d_image import IMAGE_GPU, IMAGE_SUFFIXES, image_runtime_ready, validate_image
 from .mesh3d_runner import (
     JOB_KIND, MAX_INPUT_BYTES, MAX_VERTICES, MIN_VERTICES,
     assets_dir, check_glb, mesh3d_ready,
@@ -39,12 +40,13 @@ def register_mesh3d_routes(
                 "stage": job.get("stage"), "progress": job.get("progress"),
                 "gpu_target": job.get("gpu_target"), "created_at": job.get("created_at"),
                 "payload": {
-                    "title": payload.get("title"),
+                    "title": payload.get("title"), "mode": payload.get("mode", "mesh"),
                     "vertex_count": payload.get("vertex_count"), "seed": payload.get("seed"),
                 },
             })
         return {
             "jobs": jobs[:70],
+            "image_ready": image_runtime_ready(),
             "assets": [
                 {**asset, "url": f"/api/mesh3d/assets/{asset['id']}/file"}
                 for asset in db.list_mesh3d_assets(owner_id)
@@ -54,6 +56,7 @@ def register_mesh3d_routes(
     @app.post("/api/mesh3d/generate")
     async def mesh3d_generate(
         source: UploadFile = File(...),
+        mode: str = Form("mesh"),
         title: str = Form("LowPoly-модель"),
         vertex_count: int = Form(2000),
         seed: int = Form(42),
@@ -66,25 +69,40 @@ def register_mesh3d_routes(
         if not 0 <= seed <= 2**31 - 1:
             raise HTTPException(422, "Seed должен быть от 0 до 2147483647.")
         name = title.strip()[:100] or "LowPoly-модель"
-        if Path(source.filename or "").suffix.lower() != ".glb":
-            raise HTTPException(415, "Первый этап поддерживает только файлы .glb.")
-        url = settings.comfyui_url if target == "rtx3090" else settings.comfyui_secondary_url
-        if not await asyncio.to_thread(mesh3d_ready, ComfyUIClient(url)):
-            raise HTTPException(503, f"На {target} не обнаружен узел LATO2Remesh. Установите расширение в ComfyUI.")
+        extension = Path(source.filename or "").suffix.lower()
+        if mode not in {"mesh", "image"}:
+            raise HTTPException(422, "Неизвестный режим 3D.")
+        if mode == "mesh":
+            if extension != ".glb":
+                raise HTTPException(415, "Для ремешинга нужен .glb.")
+            url = settings.comfyui_url if target == "rtx3090" else settings.comfyui_secondary_url
+            if not await asyncio.to_thread(mesh3d_ready, ComfyUIClient(url)):
+                raise HTTPException(503, f"На {target} не обнаружен узел LATO2Remesh.")
+        else:
+            if extension not in IMAGE_SUFFIXES:
+                raise HTTPException(415, "Нужен PNG, JPEG или WebP.")
+            if target != IMAGE_GPU:
+                raise HTTPException(422, "Image-to-Mesh пока доступен только на RTX3090.")
+            if not image_runtime_ready():
+                raise HTTPException(503, "Установите оригинальную LATO.2 Image-to-Mesh по инструкции.")
+        limit = MAX_INPUT_BYTES if mode == "mesh" else settings.max_image_upload_bytes
 
         job_id = uuid.uuid4().hex
         reserve_gpu(target, job_id)
-        destination = settings.upload_dir / f"mesh3d_{job_id}.glb"
+        destination = settings.upload_dir / f"mesh3d_{job_id}{extension}"
         try:
             count = 0
             with destination.open("wb") as stream:
                 while chunk := await source.read(1024 * 1024):
                     count += len(chunk)
-                    if count > MAX_INPUT_BYTES:
-                        raise HTTPException(413, "GLB превышает лимит 100 МиБ.")
+                    if count > limit:
+                        raise HTTPException(413, "Файл превышает лимит загрузки.")
                     stream.write(chunk)
             try:
-                check_glb(destination)
+                if mode == "mesh":
+                    check_glb(destination)
+                else:
+                    await asyncio.to_thread(validate_image, destination)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
 
@@ -92,7 +110,7 @@ def register_mesh3d_routes(
                 job_id,
                 JOB_KIND,
                 {
-                    "title": name,
+                    "title": name, "mode": mode,
                     "mesh_source": str(destination),
                     "vertex_count": vertex_count,
                     "seed": seed,

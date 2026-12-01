@@ -1,12 +1,12 @@
 """LATO.2 GPU job adapter. Keeps video workflows untouched.
 
-Only a local, validated GLB is accepted; the Comfy node performs remeshing
-without copying materials/UVs or adding a character rig.
+Two geometry-only modes: existing ComfyUI remeshing and original LATO.2 image inference.
 """
 from __future__ import annotations
 
 import shutil
 import struct
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -17,6 +17,7 @@ import requests
 from . import db
 from .comfy import ComfyUIClient, ComfyUICancelled
 from .config import settings
+from .mesh3d_image import IMAGE_SUFFIXES, generate_image_glb
 
 JOB_KIND = "mesh3d_lato2"
 MIN_VERTICES = 200
@@ -95,8 +96,25 @@ def process_mesh3d(
     payload = job["payload"]
     source = Path(str(payload["mesh_source"])).resolve()
     uploads = settings.upload_dir.resolve()
-    if source.parent != uploads or source.suffix.lower() != ".glb":
+    mode = payload.get("mode", "mesh")
+    if mode not in {"mesh", "image"}:
+        raise ValueError("Неизвестный режим 3D.")
+    if source.parent != uploads:
         raise RuntimeError("Источник 3D-задачи находится вне каталога загрузок.")
+    if mode == "image":
+        if source.suffix.lower() not in IMAGE_SUFFIXES:
+            raise ValueError("Нужен PNG, JPEG или WebP.")
+        if not comfy.health() or not comfy.free_memory():
+            raise RuntimeError("Не удалось освободить VRAM основной GPU через ComfyUI.")
+        with tempfile.TemporaryDirectory(prefix="lato_image_", dir=settings.temp_dir) as work:
+            progress(15, "LATO.2: изображение → LowPoly")
+            result = generate_image_glb(source, Path(work), payload, str(job.get("gpu_target")))
+            progress(90, "Сохранение GLB")
+            save_mesh_asset(job, result, should_cancel)
+            progress(100, "LowPoly GLB готов")
+        return
+    if source.suffix.lower() != ".glb":
+        raise ValueError("Нужен GLB.")
     check_glb(source)
     if not comfy.health() or not mesh3d_ready(comfy):
         raise RuntimeError(
@@ -170,34 +188,40 @@ def process_mesh3d(
         source_result = (output_root / valid[0]["filename"]).resolve()
         if source_result.parent != output_root:
             raise RuntimeError("Недопустимый путь результата ComfyUI.")
-        check_glb(source_result)
-        if should_cancel():
-            raise ComfyUICancelled("Задача отменена.")
-        asset_id = uuid.uuid4().hex
-        final_name = f"{asset_id}.glb"
-        folder = assets_dir()
-        folder.mkdir(parents=True, exist_ok=True)
-        final_path = folder / final_name
-        shutil.copy2(source_result, final_path)
-        try:
-            if should_cancel():
-                raise ComfyUICancelled("Задача отменена.")
-            db.insert_mesh3d_asset(
-                asset_id=asset_id,
-                job_id=job_id,
-                owner_id=str(job.get("owner_id") or "user1"),
-                filename=final_name,
-                title=str(payload.get("title") or "LowPoly-модель"),
-                vertices=int(payload["vertex_count"]),
-                seed=int(payload["seed"]),
-                size_bytes=final_path.stat().st_size,
-            )
-        except Exception:
-            final_path.unlink(missing_ok=True)
-            raise
+        save_mesh_asset(job, source_result, should_cancel)
         # The result is safely copied into our independent asset library;
         # avoid accumulating a second copy in ComfyUI/output/lato2.
         source_result.unlink(missing_ok=True)
         progress(100, "LowPoly GLB готов")
     finally:
         shutil.rmtree(stage, ignore_errors=True)
+
+
+def save_mesh_asset(job: dict[str, Any], result: Path, should_cancel: Callable[[], bool]) -> None:
+    job_id = str(job["id"])
+    payload = job["payload"]
+    check_glb(result)
+    if should_cancel():
+        raise ComfyUICancelled("Задача отменена.")
+    asset_id = uuid.uuid4().hex
+    final_name = f"{asset_id}.glb"
+    folder = assets_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    final_path = folder / final_name
+    shutil.copy2(result, final_path)
+    try:
+        if should_cancel():
+            raise ComfyUICancelled("Задача отменена.")
+        db.insert_mesh3d_asset(
+            asset_id=asset_id,
+            job_id=job_id,
+            owner_id=str(job.get("owner_id") or "user1"),
+            filename=final_name,
+            title=str(payload.get("title") or "LowPoly-модель"),
+            vertices=int(payload["vertex_count"]),
+            seed=int(payload["seed"]),
+            size_bytes=final_path.stat().st_size,
+        )
+    except Exception:
+        final_path.unlink(missing_ok=True)
+        raise

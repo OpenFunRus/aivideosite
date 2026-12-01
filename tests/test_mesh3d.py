@@ -11,7 +11,9 @@ os.environ.setdefault("DATA_DIR", _testdir.name)
 
 from app import db  # noqa: E402
 from app.main import app  # noqa: E402
-from app.mesh3d_runner import JOB_KIND, check_glb, workflow_for  # noqa: E402
+from app.mesh3d_runner import JOB_KIND, check_glb, workflow_for
+from app.mesh3d_image import image_command, validate_image
+from PIL import Image  # noqa: E402
 
 
 def fake_glb(path: Path) -> None:
@@ -51,6 +53,21 @@ class Mesh3DTests(unittest.TestCase):
             self.assertTrue(node["inputs"]["remove_inner_walls"])
             self.assertEqual(node["inputs"]["input_path"], str(path))
             self.assertIn(job_id, node["inputs"]["filename_prefix"])
+
+    def test_image_command_and_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source.png"
+            Image.new("RGB", (64, 64), "white").save(source)
+            validate_image(source)
+            cmd = image_command(root, root / "bin/python", root / "images",
+                                root / "results", {"vertex_count": 1600, "seed": 42})
+            self.assertEqual(cmd[2], str(root / "scripts/image_e2e_inference.py"))
+            self.assertEqual(cmd[cmd.index("--vert_num") + 1], "1600")
+            self.assertEqual(cmd[cmd.index("--seed") + 1], "42")
+            source.write_bytes(b"not an image")
+            with self.assertRaises(ValueError):
+                validate_image(source)
 
     def test_invalid_glb_and_vertex_count_rejected(self):
         with tempfile.TemporaryDirectory() as temp:

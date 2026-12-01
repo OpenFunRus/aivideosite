@@ -4,7 +4,7 @@
 .mesh3d-heading h2{margin:8px 0;font-size:25px;letter-spacing:-.04em}
 .mesh3d-heading p{max-width:720px;color:var(--muted);font-size:13px;line-height:1.55;margin:0}
 .mesh3d-version{white-space:nowrap;border:1px solid #44406b;border-radius:9px;padding:9px 12px;color:#c5bafa;font-size:11px;font-weight:750}
-.mesh3d-modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.mesh3d-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .mesh3d-mode{display:flex;flex-direction:column;align-items:flex-start;gap:6px;border-radius:12px;padding:15px 16px;text-align:left;background:#181b28;border:1px solid #373c50;font-weight:750;font-size:13px}
 .mesh3d-mode small{color:#a6aec1;font-size:10px;font-weight:500}.mesh3d-mode.active{background:#272046;border-color:#785de2;color:#fff}.mesh3d-mode:disabled{opacity:.55;cursor:not-allowed}
 .mesh3d-card{border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,#1b1e2b,#141722);padding:21px}
