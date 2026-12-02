@@ -34,3 +34,19 @@
 .mesh3d-progress{height:5px;background:#292d44;border-radius:4px;margin-top:11px;overflow:hidden}.mesh3d-progress>span{height:100%;background:#a18af7;display:block}
 .mesh3d-empty{color:#9ba2b5;font-size:12px}.mesh3d-error{color:#ffa5af!important}
 @media(max-width:800px){.mesh3d-heading{flex-direction:column}.mesh3d-modes,.mesh3d-grid{grid-template-columns:1fr}.mesh3d-gpu-options{grid-template-columns:1fr}.mesh3d-list-item{align-items:flex-start;flex-direction:column}.mesh3d-version{white-space:normal}}
+
+.mesh3d-workspace [hidden]{display:none!important}
+.mesh3d-image-panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:20px}
+.mesh3d-image-panels strong{display:block;font-size:12px;margin-bottom:10px}
+.mesh3d-drop{width:100%;height:clamp(170px,29vw,320px);background:#10131f;color:#c6cce0;border:1px dashed #575172;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;overflow:hidden;padding:12px;text-align:center;font-size:12px}
+button.mesh3d-drop{cursor:pointer}.mesh3d-drop.dragging{border-color:#a18af7;background:#272046}
+.mesh3d-drop img{max-width:100%;min-height:0;max-height:calc(100% - 26px);object-fit:contain}
+.mesh3d-condition{border-style:solid;background:#0b0c10}
+.mesh3d-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0}
+.mesh3d-options input[type=checkbox]{align-self:flex-start;accent-color:#886bfb}
+.mesh3d-field select{min-height:44px;background:#0f111b;color:#f1f0ff;border:1px solid #3a4155;border-radius:9px;padding:8px}
+#mesh3d-advanced summary{cursor:pointer;color:#c5bafa;font-size:13px;font-weight:700}
+.mesh3d-preview{width:min(900px,94vw);max-height:90vh;background:#171b28;color:#f1f0ff;border:1px solid #504873;border-radius:16px;padding:18px}
+.mesh3d-preview::backdrop{background:#000b}
+#mesh3d-viewer-host model-viewer{width:100%;height:min(64vh,620px);background:#10131f;border-radius:10px;display:block;touch-action:pan-y}
+@media(max-width:600px){.mesh3d-image-panels{grid-template-columns:1fr}}

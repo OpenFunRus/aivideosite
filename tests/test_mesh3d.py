@@ -12,7 +12,7 @@ os.environ.setdefault("DATA_DIR", _testdir.name)
 from app import db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.mesh3d_runner import JOB_KIND, check_glb, workflow_for
-from app.mesh3d_image import image_command, validate_image
+from app.mesh3d_image import image_command, validate_image, image_options
 from PIL import Image  # noqa: E402
 
 
@@ -34,6 +34,7 @@ class Mesh3DTests(unittest.TestCase):
         names = {route.path for route in app.routes}
         self.assertIn("/api/mesh3d/state", names)
         self.assertIn("/api/mesh3d/generate", names)
+        self.assertIn("/api/mesh3d/prepared/{job_id}", names)
         self.assertIn("/api/mesh3d/assets/{asset_id}/file", names)
         self.assertIn("/api/v2/generate", names)
         self.assertIn("/api/v2/audio", names)
@@ -68,6 +69,20 @@ class Mesh3DTests(unittest.TestCase):
             source.write_bytes(b"not an image")
             with self.assertRaises(ValueError):
                 validate_image(source)
+
+    def test_advanced_conditioned_command(self):
+        opt = image_options({"ss_steps": 40, "fill_open_rings": False})
+        self.assertEqual(opt["ss_steps"], 40)
+        root = Path("/tmp/lato")
+        cmd = image_command(root, root / "python", root / "in", root / "out",
+                            {"vertex_count": 600, "seed": 42, "conditioned": True, "image_options": opt})
+        self.assertIn("generate", cmd)
+        self.assertIn("--no-fill_open_rings", cmd)
+        self.assertEqual(cmd[cmd.index("--ss_steps")+1], "40")
+        for raw in ({"ss_steps": 1000}, {"crop_padding": float("nan")},
+                    {"ss_cfg_min": 0.9, "ss_cfg_max": 0.2}, {"fill_open_rings": "false"}):
+            with self.assertRaises(ValueError):
+                image_options(raw)
 
     def test_invalid_glb_and_vertex_count_rejected(self):
         with tempfile.TemporaryDirectory() as temp:

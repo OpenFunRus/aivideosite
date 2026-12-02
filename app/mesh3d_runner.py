@@ -5,6 +5,7 @@ Two geometry-only modes: existing ComfyUI remeshing and original LATO.2 image in
 from __future__ import annotations
 
 import shutil
+import json
 import struct
 import tempfile
 import time
@@ -17,7 +18,7 @@ import requests
 from . import db
 from .comfy import ComfyUIClient, ComfyUICancelled
 from .config import settings
-from .mesh3d_image import IMAGE_SUFFIXES, generate_image_glb
+from .mesh3d_image import IMAGE_SUFFIXES, generate_image_glb, prepare_image, prepared_path
 
 JOB_KIND = "mesh3d_lato2"
 MIN_VERTICES = 200
@@ -77,11 +78,25 @@ def assets_dir() -> Path:
     return settings.data_dir / "mesh3d" / "assets"
 
 
+def mesh_asset_stats(filename: str) -> dict:
+    location = assets_dir() / (filename + ".json")
+    try:
+        return json.loads(location.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def remove_asset_files(filename: str) -> None:
+    (assets_dir() / filename).unlink(missing_ok=True)
+    (assets_dir() / (filename + ".json")).unlink(missing_ok=True)
+
+
 def delete_result_for_job(job_id: str) -> None:
+    prepared_path(settings.upload_dir, job_id).unlink(missing_ok=True)
     asset = db.mesh3d_asset_for_job(job_id)
     if asset:
         db.delete_mesh3d_asset(str(asset["id"]), str(asset["owner_id"]))
-        (assets_dir() / str(asset["filename"])).unlink(missing_ok=True)
+        remove_asset_files(str(asset["filename"]))
 
 
 def process_mesh3d(
@@ -97,16 +112,22 @@ def process_mesh3d(
     source = Path(str(payload["mesh_source"])).resolve()
     uploads = settings.upload_dir.resolve()
     mode = payload.get("mode", "mesh")
-    if mode not in {"mesh", "image"}:
+    if mode not in {"mesh", "image", "prepare"}:
         raise ValueError("Неизвестный режим 3D.")
     if source.parent != uploads:
         raise RuntimeError("Источник 3D-задачи находится вне каталога загрузок.")
-    if mode == "image":
+    if mode in {"image", "prepare"}:
         if source.suffix.lower() not in IMAGE_SUFFIXES:
             raise ValueError("Нужен PNG, JPEG или WebP.")
         if not comfy.health() or not comfy.free_memory():
             raise RuntimeError("Не удалось освободить VRAM основной GPU через ComfyUI.")
         with tempfile.TemporaryDirectory(prefix="lato_image_", dir=settings.temp_dir) as work:
+            if mode == "prepare":
+                progress(15, "BiRefNet: удаление фона и подготовка")
+                prepare_image(source, prepared_path(uploads, job_id),
+                              float(payload["image_options"]["crop_padding"]), Path(work))
+                progress(100, "Изображение подготовлено")
+                return
             progress(15, "LATO.2: изображение → LowPoly")
             result = generate_image_glb(source, Path(work), payload, str(job.get("gpu_target")))
             progress(90, "Сохранение GLB")
@@ -210,6 +231,9 @@ def save_mesh_asset(job: dict[str, Any], result: Path, should_cancel: Callable[[
     final_path = folder / final_name
     shutil.copy2(result, final_path)
     try:
+        sidecar = Path(str(result) + ".json")
+        if payload.get("mode") == "image" and sidecar.is_file():
+            shutil.copyfile(sidecar, Path(str(final_path) + ".json"))
         if should_cancel():
             raise ComfyUICancelled("Задача отменена.")
         db.insert_mesh3d_asset(
@@ -223,5 +247,5 @@ def save_mesh_asset(job: dict[str, Any], result: Path, should_cancel: Callable[[
             size_bytes=final_path.stat().st_size,
         )
     except Exception:
-        final_path.unlink(missing_ok=True)
+        remove_asset_files(final_name)
         raise

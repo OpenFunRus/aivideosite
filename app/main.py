@@ -2830,6 +2830,8 @@ def _cleanup_job_uploads(job: dict) -> None:
     paths = list(payload.get("images") or [])
     if job.get("kind") == MESH3D_KIND and payload.get("mesh_source"):
         paths.append(payload["mesh_source"])
+        if payload.get("mode") == "prepare":
+            paths.append(str(settings.upload_dir / f"mesh3d_cond_{job['id']}.png"))
     for item in payload.get("references") or []:
         if isinstance(item, dict) and item.get("temporary") and item.get("path"):
             paths.append(item["path"])

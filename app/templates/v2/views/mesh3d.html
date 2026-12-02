@@ -16,12 +16,32 @@
 
     <form id="mesh3d-form" class="mesh3d-card">
       <div class="mesh3d-card-title"><strong>Новая 3D-задача</strong><span>Геометрия без текстур и скелета</span></div>
+      <div id="mesh3d-image-panels" class="mesh3d-image-panels" hidden>
+        <div>
+          <strong>1 · Исходное изображение</strong>
+          <button type="button" id="mesh3d-drop" class="mesh3d-drop">
+            <img id="mesh3d-original" alt="Исходник" hidden>
+            <span id="mesh3d-drop-label">Нажмите или перетащите PNG, JPG, WebP</span>
+          </button>
+        </div>
+        <div>
+          <strong>2 · Вход нейросети · 518 × 518</strong>
+          <div class="mesh3d-drop mesh3d-condition">
+            <img id="mesh3d-conditioned" alt="Подготовленное изображение" hidden>
+            <span id="mesh3d-prep-status" role="status">Ожидаем исходник</span>
+          </div>
+        </div>
+        <label class="mesh3d-field"><span>Отступ обрезки (Crop padding)</span>
+          <input type="number" id="mesh3d-padding" min="1.05" max="1.5" step="0.05" value="1.2">
+        </label>
+        <button type="button" id="mesh3d-prepare" class="mesh3d-link">↻ Подготовить заново</button>
+      </div>
       <div class="mesh3d-grid">
         <label class="mesh3d-field">
           <span>Название ассета</span>
           <input id="mesh3d-title" name="title" type="text" maxlength="100" placeholder="Например, Поселенец — мужчина" value="LowPoly-модель" required>
         </label>
-        <label class="mesh3d-field">
+        <label class="mesh3d-field" id="mesh3d-file-field">
           <span id="mesh3d-file-label">Исходный GLB</span>
           <input id="mesh3d-file" name="source" type="file" accept=".glb,model/gltf-binary" required>
           <small id="mesh3d-file-help">Только бинарный glTF (.glb), до 100 МиБ. Исходная геометрия может быть плотной.</small>
@@ -38,6 +58,17 @@
           <input id="mesh3d-seed" name="seed" type="number" min="0" max="2147483647" step="1" value="42" required>
           <small>Для повторяемых экспериментов сохраняй один seed. Результат может различаться между GPU.</small>
         </label>
+      </div>
+      <div id="mesh3d-advanced" hidden>
+        <div class="mesh3d-grid">
+          <label class="mesh3d-field"><span>Профиль генерации</span>
+            <select id="mesh3d-preset"><option value="standard">Стандарт</option><option value="fast">Быстро (эксперимент)</option><option value="quality">Качество (эксперимент)</option><option value="custom">Свои настройки</option></select>
+          </label>
+          <button type="button" class="mesh3d-link" id="mesh3d-random">🎲 Новый seed</button>
+        </div>
+        <details><summary>Расширенные настройки LATO.2</summary>
+          <div id="mesh3d-options" class="mesh3d-options"></div>
+        </details>
       </div>
       <div class="mesh3d-gpu-head">
         <strong>Выберите свободную видеокарту</strong>
@@ -63,5 +94,10 @@
       <div class="mesh3d-card-title"><strong>Библиотека GLB</strong><span id="mesh3d-assets-count">0 моделей</span></div>
       <div class="mesh3d-asset-list" id="mesh3d-assets"><p class="mesh3d-empty">Готовые файлы появятся здесь.</p></div>
     </div>
+    <dialog id="mesh3d-preview" class="mesh3d-preview">
+      <div class="mesh3d-card-title"><strong id="mesh3d-preview-title">3D-превью</strong><button type="button" id="mesh3d-preview-close" class="mesh3d-link">✕ Закрыть</button></div>
+      <div id="mesh3d-viewer-host"></div>
+      <p class="mesh3d-note" id="mesh3d-viewer-status">Мышь: вращение · колесо: масштаб</p>
+    </dialog>
   </div>
 </section>

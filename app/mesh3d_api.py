@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import shutil
 import uuid
 from pathlib import Path
 from typing import Callable
@@ -12,10 +14,10 @@ from fastapi.responses import FileResponse
 from . import db
 from .comfy import ComfyUIClient
 from .config import settings
-from .mesh3d_image import IMAGE_GPU, IMAGE_SUFFIXES, image_runtime_ready, validate_image
+from .mesh3d_image import IMAGE_GPU, IMAGE_SUFFIXES, image_runtime_ready, validate_image, image_options, prepared_path
 from .mesh3d_runner import (
     JOB_KIND, MAX_INPUT_BYTES, MAX_VERTICES, MIN_VERTICES,
-    assets_dir, check_glb, mesh3d_ready,
+    assets_dir, check_glb, mesh3d_ready, mesh_asset_stats, remove_asset_files,
 )
 
 
@@ -42,20 +44,24 @@ def register_mesh3d_routes(
                 "payload": {
                     "title": payload.get("title"), "mode": payload.get("mode", "mesh"),
                     "vertex_count": payload.get("vertex_count"), "seed": payload.get("seed"),
+                    "image_options": payload.get("image_options"),
                 },
             })
         return {
             "jobs": jobs[:70],
             "image_ready": image_runtime_ready(),
             "assets": [
-                {**asset, "url": f"/api/mesh3d/assets/{asset['id']}/file"}
+                {**asset, "stats": mesh_asset_stats(asset["filename"]),
+                 "url": f"/api/mesh3d/assets/{asset['id']}/file"}
                 for asset in db.list_mesh3d_assets(owner_id)
             ],
         }
 
     @app.post("/api/mesh3d/generate")
     async def mesh3d_generate(
-        source: UploadFile = File(...),
+        source: UploadFile | None = File(None),
+        prepared_id: str = Form(""),
+        options: str = Form("{}"),
         mode: str = Form("mesh"),
         title: str = Form("LowPoly-модель"),
         vertex_count: int = Form(2000),
@@ -69,8 +75,28 @@ def register_mesh3d_routes(
         if not 0 <= seed <= 2**31 - 1:
             raise HTTPException(422, "Seed должен быть от 0 до 2147483647.")
         name = title.strip()[:100] or "LowPoly-модель"
-        extension = Path(source.filename or "").suffix.lower()
-        if mode not in {"mesh", "image"}:
+        try:
+            if len(options) > 4096:
+                raise ValueError("Слишком много настроек.")
+            advanced = image_options(json.loads(options))
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        conditioned = None
+        if prepared_id:
+            if mode != "image" or source is not None:
+                raise HTTPException(422, "Выберите подготовленное изображение без повторной загрузки.")
+            preparation = db.get_job(prepared_id, owner_id)
+            if not preparation or preparation["kind"] != JOB_KIND or preparation["status"] != "done" or preparation["payload"].get("mode") != "prepare":
+                raise HTTPException(404, "Подготовленное изображение не найдено.")
+            conditioned = prepared_path(settings.upload_dir, preparation["id"])
+            if not conditioned.is_file():
+                raise HTTPException(404, "Файл подготовленного изображения отсутствует.")
+            if advanced["crop_padding"] != preparation["payload"]["image_options"]["crop_padding"]:
+                raise HTTPException(409, "Изменился crop padding. Подготовьте изображение заново.")
+        elif source is None:
+            raise HTTPException(422, "Загрузите исходный файл.")
+        extension = ".png" if conditioned else Path(source.filename or "").suffix.lower()
+        if mode not in {"mesh", "image", "prepare"}:
             raise HTTPException(422, "Неизвестный режим 3D.")
         if mode == "mesh":
             if extension != ".glb":
@@ -92,12 +118,15 @@ def register_mesh3d_routes(
         destination = settings.upload_dir / f"mesh3d_{job_id}{extension}"
         try:
             count = 0
-            with destination.open("wb") as stream:
-                while chunk := await source.read(1024 * 1024):
-                    count += len(chunk)
-                    if count > limit:
-                        raise HTTPException(413, "Файл превышает лимит загрузки.")
-                    stream.write(chunk)
+            if conditioned:
+                shutil.copyfile(conditioned, destination)
+            else:
+                with destination.open("wb") as stream:
+                    while chunk := await source.read(1024 * 1024):
+                        count += len(chunk)
+                        if count > limit:
+                            raise HTTPException(413, "Файл превышает лимит загрузки.")
+                        stream.write(chunk)
             try:
                 if mode == "mesh":
                     check_glb(destination)
@@ -114,6 +143,8 @@ def register_mesh3d_routes(
                     "mesh_source": str(destination),
                     "vertex_count": vertex_count,
                     "seed": seed,
+                    "image_options": advanced,
+                    "conditioned": conditioned is not None,
                 },
                 owner_id=owner_id,
                 gpu_target=target,
@@ -123,8 +154,19 @@ def register_mesh3d_routes(
             release_gpu(target, job_id)
             raise
         finally:
-            await source.close()
+            if source is not None:
+                await source.close()
         return {"ok": True, "job_id": job_id, "gpu_target": target}
+
+    @app.get("/api/mesh3d/prepared/{job_id}")
+    async def mesh3d_prepared(job_id: str, owner_id: str = Depends(require_user)):
+        job = db.get_job(job_id, owner_id)
+        if not job or job["kind"] != JOB_KIND or job["status"] != "done" or job["payload"].get("mode") != "prepare":
+            raise HTTPException(404, "Изображение ещё не готово.")
+        location = prepared_path(settings.upload_dir, job["id"])
+        if not location.is_file():
+            raise HTTPException(404, "Изображение удалено.")
+        return FileResponse(location, media_type="image/png", headers={"Cache-Control": "private, no-store"})
 
     @app.get("/api/mesh3d/assets/{asset_id}/file")
     async def mesh3d_file(
@@ -151,5 +193,5 @@ def register_mesh3d_routes(
             raise HTTPException(404, "3D-модель не найдена.")
         if not db.delete_mesh3d_asset(asset_id, owner_id):
             raise HTTPException(409, "Не удалось удалить модель.")
-        (assets_dir() / asset["filename"]).unlink(missing_ok=True)
+        remove_asset_files(asset["filename"])
         return {"ok": True}

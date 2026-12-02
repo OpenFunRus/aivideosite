@@ -6,3 +6,6 @@ __pycache__/
 .mypy_cache/
 data/
 .DS_Store
+
+# Locally installed, pinned browser 3D viewer
+app/static/vendor/model-viewer-*
