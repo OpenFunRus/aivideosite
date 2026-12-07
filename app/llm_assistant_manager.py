@@ -44,12 +44,21 @@ class AssistantManager:
         self.stop_event=threading.Event()
 
     def _stop_child(self)->None:
-        p=self.process; self.process=None
-        if p is None or p.poll() is not None:return
-        p.terminate()
-        try:p.wait(timeout=12)
-        except subprocess.TimeoutExpired:
-            p.kill(); p.wait(timeout=5)
+        p=self.process
+        if p is not None and p.poll() is None:
+            p.terminate()
+            try:p.wait(timeout=12)
+            except subprocess.TimeoutExpired:
+                p.kill(); p.wait(timeout=5)
+        self._clear_child_state()
+
+    def _clear_child_state(self)->None:
+        self.process=None; self.assistant_gpu=None; self.assistant_request_id=None; self.target=None
+
+    def _reap_child(self)->bool:
+        if self.process is not None and self.process.poll() is None:return True
+        self._clear_child_state()
+        return False
 
     def _start_child(self,gpu:dict[str,Any])->None:
         _free_comfy_memory(str(gpu["comfy"]))
@@ -58,13 +67,15 @@ class AssistantManager:
               "--threads",str(THREADS),"--threads-batch",str(THREADS),"--parallel","1","--jinja",
               "--reasoning-format","deepseek","--n-gpu-layers","all"]
         self.target=str(gpu["label"]); print(f"[llm-manager] starting assistant on {self.target}",flush=True)
-        p=subprocess.Popen(args,env=env); self.process=p; time.sleep(.25)
+        p=subprocess.Popen(args,env=env); self.process=p; self.assistant_gpu=int(gpu["index"]); time.sleep(.25)
         if p.poll() is not None:
-            code=p.returncode; self.process=None; self.target=None
+            code=p.returncode; self._clear_child_state()
             raise RuntimeError(f"llama-server failed to start, exit={code}")
 
     def _candidate(self)->dict[str,Any]|None:
-        for gpu in GPU_TARGETS:
+        # Prefer reusing the resident model over moving back to RTX2080.
+        targets=sorted(GPU_TARGETS,key=lambda gpu:int(gpu["index"])!=self.assistant_gpu)
+        for gpu in targets:
             idx=int(gpu["index"])
             if idx in self.video_reservations:continue
             if not _comfy_idle(str(gpu["comfy"])):continue
@@ -76,11 +87,16 @@ class AssistantManager:
         reservation_id=str(reservation_id or "").strip()
         if not reservation_id:raise ValueError("reservation_id is required.")
         with self.lock:
+            self._reap_child()
             current=self.video_reservations.get(gpu_index)
             if current==reservation_id:return self.status()
             if current is not None:raise ResourceBusy("Эта видеокарта уже занята генерацией видео.")
-            if self.assistant_gpu==gpu_index:raise ResourceBusy("Эта видеокарта сейчас занята ответом ИИ-ассистента.")
+            if self.assistant_gpu==gpu_index and self.assistant_request_id is not None:
+                raise ResourceBusy("Эта видеокарта сейчас занята ответом ИИ-ассистента.")
             if not _comfy_idle(str(GPU_BY_INDEX[gpu_index]["comfy"])):raise ResourceBusy("Эта видеокарта занята задачей ComfyUI.")
+            if self.assistant_gpu==gpu_index:
+                print(f"[llm-manager] unloading idle assistant on {self.target} for video",flush=True)
+                self._stop_child()
             self.video_reservations[gpu_index]=reservation_id
             return self.status()
 
@@ -98,8 +114,11 @@ class AssistantManager:
             except Exception:continue
             if idx in GPU_BY_INDEX and rid:next_map[idx]=rid
         with self.lock:
-            if self.process is not None:self._stop_child()
-            self.assistant_gpu=None; self.assistant_request_id=None; self.target=None
+            self._reap_child()
+            # A site restart interrupts active requests, but an unrelated idle
+            # model can stay resident unless a restored video job needs its GPU.
+            if self.assistant_request_id is not None or self.assistant_gpu in next_map:
+                self._stop_child()
             self.video_reservations=next_map
             return self.status()
 
@@ -107,51 +126,55 @@ class AssistantManager:
         request_id=str(request_id or "").strip()
         if not request_id:raise ValueError("request_id is required.")
         with self.lock:
-            if self.assistant_gpu is not None:
+            self._reap_child()
+            if self.assistant_request_id is not None:
                 if self.assistant_request_id==request_id:return self.status()
                 raise ResourceBusy("ИИ-ассистент уже отвечает на другой запрос.")
             gpu=self._candidate()
             if gpu is None:raise ResourceBusy("Нет свободной видеокарты для ИИ-ассистента: RTX2080 и RTX3090 заняты.")
-            self.assistant_gpu=int(gpu["index"]); self.assistant_request_id=request_id
-            try:self._start_child(gpu)
-            except Exception:
-                self.assistant_gpu=None; self.assistant_request_id=None; self.target=None; raise
+            if self.assistant_gpu!=int(gpu["index"]):
+                if self.process is not None:self._stop_child()
+                try:self._start_child(gpu)
+                except Exception:
+                    self._stop_child()
+                    raise
+            self.assistant_request_id=request_id
             return self.status()
 
     def release_assistant(self,request_id:str)->dict[str,Any]:
         with self.lock:
-            if self.assistant_gpu is None:return self.status()
-            if request_id and self.assistant_request_id!=str(request_id):return self.status()
-            self._stop_child(); self.assistant_gpu=None; self.assistant_request_id=None; self.target=None
+            self._reap_child()
+            if self.assistant_request_id==str(request_id) and request_id:
+                # Release only the request lease, not the loaded model.
+                self.assistant_request_id=None
             return self.status()
 
     def status(self)->dict[str,Any]:
         with self.lock:
-            p=self.process; alive=p is not None and p.poll() is None
-            if p is not None and not alive and self.process is p:
-                self.process=None; self.assistant_gpu=None; self.assistant_request_id=None; self.target=None
+            alive=self._reap_child()
+            active=self.assistant_request_id is not None
             slots=[]
             for idx in (0,1):
-                gpu=GPU_BY_INDEX[idx]; video_id=self.video_reservations.get(idx); assistant=self.assistant_gpu==idx
+                gpu=GPU_BY_INDEX[idx]; video_id=self.video_reservations.get(idx)
+                resident=alive and self.assistant_gpu==idx
+                assistant=resident and active
                 comfy_idle=_comfy_idle(str(gpu["comfy"]))
                 if video_id:kind,label="video","Генерация видео"
                 elif assistant:kind,label="assistant","ИИ-ассистент отвечает"
                 elif not comfy_idle:kind,label="comfy","ComfyUI занят"
-                else:kind,label=None,"Свободна"
+                else:kind,label=None,("Gemma в памяти · свободна" if resident else "Свободна")
                 slots.append({"gpu":idx,"target":gpu["target"],"label":gpu["label"],"available":kind is None,
                               "busy_kind":kind,"busy_label":label,"video_reservation_id":video_id,
-                              "assistant_active":assistant,"comfy_idle":comfy_idle})
+                              "assistant_active":assistant,"assistant_loaded":resident,"comfy_idle":comfy_idle})
             return {"ok":True,"target":self.target,"reserved_gpus":sorted(self.video_reservations),
-                    "llama_alive":alive,"assistant_active":self.assistant_gpu is not None,
+                    "llama_alive":alive,"assistant_active":active,"assistant_loaded":alive,
                     "assistant_gpu":self.assistant_gpu,"assistant_request_id":self.assistant_request_id,
                     "assistant_available":any(x["available"] for x in slots),"slots":slots}
 
     def monitor(self)->None:
         while not self.stop_event.wait(POLL_SECONDS):
             with self.lock:
-                p=self.process
-                if self.assistant_gpu is not None and p is not None and p.poll() is not None:
-                    self.process=None; self.assistant_gpu=None; self.assistant_request_id=None; self.target=None
+                self._reap_child()
 
     def stop(self)->None:
         self.stop_event.set()

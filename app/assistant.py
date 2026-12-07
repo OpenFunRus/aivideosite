@@ -113,7 +113,7 @@ def _public_gpu_slots(items: object) -> list[dict[str, Any]]:
         return []
     allowed = (
         "gpu", "target", "label", "available", "busy_kind",
-        "busy_label", "assistant_active", "comfy_idle",
+        "busy_label", "assistant_active", "assistant_loaded", "comfy_idle",
     )
     return [
         {key: item.get(key) for key in allowed}
@@ -124,7 +124,8 @@ def _public_gpu_slots(items: object) -> list[dict[str, Any]]:
 def gpu_slots()->dict[str,Any]:
     data=_manager_request("/status",timeout=3.0)
     return {"ok":True,"slots":_public_gpu_slots(data.get("slots")),"assistant_active":bool(data.get("assistant_active")),
-            "assistant_gpu":data.get("assistant_gpu"),"assistant_target":data.get("target")}
+            "assistant_gpu":data.get("assistant_gpu"),"assistant_target":data.get("target"),
+            "assistant_loaded":bool(data.get("assistant_loaded"))}
 
 def reserve_video_gpu(target:object,reservation_id:str)->dict[str,Any]:
     normalized=normalize_video_gpu_target(target)
@@ -181,11 +182,12 @@ def status() -> dict[str, Any]:
         return {"online":False,"loading":False,"target":None,"llama_alive":False,"reserved_gpus":[],
                 "assistant_active":False,"assistant_available":False,"slots":[]}
     active=bool(manager.get("assistant_active")); alive=bool(manager.get("llama_alive")); loading=False
-    if active and alive:
+    if alive:
         try:loading=not requests.get(f"{LLM_URL}/health",timeout=1).ok
         except requests.RequestException:loading=True
     return {"online":bool(manager.get("assistant_available")) or active,"loading":loading,"target":manager.get("target"),
-            "llama_alive":alive,"reserved_gpus":manager.get("reserved_gpus") or [],"assistant_active":active,
+            "llama_alive":alive,"assistant_loaded":bool(manager.get("assistant_loaded")),
+            "reserved_gpus":manager.get("reserved_gpus") or [],"assistant_active":active,
             "assistant_available":bool(manager.get("assistant_available")),"assistant_gpu":manager.get("assistant_gpu"),
             "slots":_public_gpu_slots(manager.get("slots"))}
 

@@ -60,7 +60,9 @@
     const online = Boolean(assistant && assistant.online);
     const process = assistant?.assistant_active
       ? (assistant?.llama_alive ? (assistant?.loading ? 'Loading' : 'Answering') : 'Starting')
-      : (online ? 'Idle · GPU не занята' : 'Нет свободной GPU');
+      : (assistant?.llama_alive
+        ? (assistant?.loading ? 'Загрузка модели' : 'В памяти · ожидание')
+        : (online ? 'Не загружена · GPU доступна' : 'Нет свободной GPU'));
     return '<article class="v2-system-card">' + cardHead('Gemma4 26B A4B Heretic', 'brain', online) +
       '<div class="v2-system-card-body v2-system-llm-body">' +
       '<div class="v2-system-llm-badge">' + icon('brain') + '</div>' +

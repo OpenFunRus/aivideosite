@@ -137,17 +137,15 @@ Visible response:
 - `reasoning_content` не форвардится;
 - inline `<think>...</think>` фильтруется.
 
-## Dynamic GPU / CPU placement
+## GPU placement / Keep Last Model
 
-Приоритет LLM:
+При новом запросе Gemma сначала переиспользует уже загруженную модель на свободной GPU. Если модель не загружена, приоритет RTX2080 → RTX3090. CPU fallback отсутствует.
 
-1. RTX2080;
-2. RTX3090;
-3. CPU, если обе GPU заняты H3.
+После ответа освобождается только резервирование запроса, а llama-server и модель остаются в VRAM без таймера. GPU с простаивающей Gemma доступна для выбора в генераторе видео. При резервировании этой карты менеджер сначала завершает llama-server и только затем подтверждает резервирование; другая карта не затрагивает Gemma. Активный ответ не прерывается.
 
-H3 worker резервирует GPU. Manager при необходимости переносит llama-server на другую свободную GPU или CPU, а после освобождения снова возвращает модель на GPU.
+При переключении обратно на Gemma менеджер освобождает память ComfyUI выбранной GPU перед запуском llama-server. После завершения видео или 3D задачи менеджер не инициирует загрузку Gemma или выгрузку MiniMax. Фактическим кешем моделей ComfyUI управляет сам ComfyUI.
 
-Manager также учитывает очереди двух ComfyUI backend.
+Manager также учитывает очереди двух ComfyUI backend. Поля assistant_loaded / assistant_active разделяют загруженную модель и активный ответ; idle Gemma не делает слот занятым.
 
 ## Model file
 
@@ -212,5 +210,7 @@ curl -sS http://127.0.0.1:8090/health
 4. Copy-ready fenced blocks.
 5. Magic Wand canonical fields/dialogue format.
 6. Selected-only Presets visibility.
-7. Dynamic RTX2080 -> RTX3090 -> CPU placement under H3 load.
-8. Возврат Gemma на GPU после завершения H3.
+7. Gemma остаётся загруженной после ответа; следующий запрос использует тот же процесс.
+8. Видео на другой GPU не выгружает Gemma; видео на её GPU выгружает только idle Gemma.
+9. Активный ответ защищён, при двух занятых GPU нет CPU fallback.
+10. После видео Gemma не загружается автоматически; следующий запрос выбирает свободную GPU.
