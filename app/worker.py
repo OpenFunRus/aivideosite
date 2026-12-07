@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import signal
 import subprocess
@@ -25,6 +26,7 @@ class JobCancelled(RuntimeError):
     pass
 
 
+logger = logging.getLogger(__name__)
 LLM_MANAGER_URL = os.getenv("LLM_MANAGER_URL", "http://127.0.0.1:8091")
 
 
@@ -82,31 +84,42 @@ class JobWorker(threading.Thread):
         self._stop_event.set()
 
     def run(self) -> None:
+        logger.info("Job dispatcher started")
         while not self._stop_event.is_set():
-            dispatched = False
-
-            primary = self._available_gpu_lane("primary")
-            if primary is not None:
-                job = db.claim_next_job(self.VIDEO_GENERATION_KINDS, gpu_target=str(primary["target"]), allow_unassigned=True)
-                if job is not None:
-                    self._start_gpu_job(primary, job)
-                    dispatched = True
-
-            secondary = self._available_gpu_lane("secondary")
-            if secondary is not None:
-                job = db.claim_next_job(self.VIDEO_GENERATION_KINDS, gpu_target=str(secondary["target"]))
-                if job is not None:
-                    self._start_gpu_job(secondary, job)
-                    dispatched = True
-
-            if self._cpu_lane_available():
-                job = db.claim_next_job(self.CPU_KINDS)
-                if job is not None:
-                    self._start_cpu_job(job)
-                    dispatched = True
-
+            try:
+                dispatched = self._dispatch_once()
+            except Exception:
+                # A transient SQLite or dispatch error must not kill the only
+                # scheduler while uvicorn continues to serve requests.
+                logger.exception("Job dispatcher iteration failed; retrying in 1 second")
+                self._stop_event.wait(1.0)
+                continue
             if not dispatched:
                 self._stop_event.wait(0.35)
+
+    def _dispatch_once(self) -> bool:
+        dispatched = False
+
+        primary = self._available_gpu_lane("primary")
+        if primary is not None:
+            job = db.claim_next_job(self.VIDEO_GENERATION_KINDS, gpu_target=str(primary["target"]), allow_unassigned=True)
+            if job is not None:
+                self._start_gpu_job(primary, job)
+                dispatched = True
+
+        secondary = self._available_gpu_lane("secondary")
+        if secondary is not None:
+            job = db.claim_next_job(self.VIDEO_GENERATION_KINDS, gpu_target=str(secondary["target"]))
+            if job is not None:
+                self._start_gpu_job(secondary, job)
+                dispatched = True
+
+        if self._cpu_lane_available():
+            job = db.claim_next_job(self.CPU_KINDS)
+            if job is not None:
+                self._start_cpu_job(job)
+                dispatched = True
+        return dispatched
 
     def cancel_job(self, job_id: str, prompt_id: str | None) -> bool:
         with self._lock:
@@ -140,9 +153,7 @@ class JobWorker(threading.Thread):
             name=f"aivideosite-{lane['key']}-{job_id[:8]}",
             daemon=True,
         )
-        with self._lock:
-            self._active_threads.add(thread)
-        thread.start()
+        self._start_job_thread(thread, job, lane)
 
     def _start_cpu_job(self, job: dict[str, Any]) -> None:
         with self._lock:
@@ -154,9 +165,45 @@ class JobWorker(threading.Thread):
             name=f"aivideosite-cpu-{str(job['id'])[:8]}",
             daemon=True,
         )
+        self._start_job_thread(thread, job, None)
+
+    def _start_job_thread(
+        self,
+        thread: threading.Thread,
+        job: dict[str, Any],
+        lane: dict[str, Any] | None,
+    ) -> None:
         with self._lock:
             self._active_threads.add(thread)
-        thread.start()
+        try:
+            thread.start()
+        except Exception as exc:
+            # The job has already been claimed, but was never submitted to ComfyUI.
+            logger.exception("Unable to start job thread: %s", job["id"])
+            try:
+                if db.is_cancel_requested(job["id"]):
+                    db.mark_cancelled(job["id"])
+                else:
+                    db.fail_job(job["id"], _format_error(exc))
+            finally:
+                self._release_job_slot(thread, job, lane)
+
+    def _release_job_slot(
+        self,
+        thread: threading.Thread,
+        job: dict[str, Any],
+        lane: dict[str, Any] | None,
+    ) -> None:
+        with self._lock:
+            self._active_threads.discard(thread)
+            if lane is not None:
+                lane["busy"] = False
+                lane["job_id"] = None
+                self._job_clients.pop(str(job["id"]), None)
+            else:
+                self._cpu_busy = False
+        if lane is not None:
+            _release_video_reservation(int(lane["gpu_index"]), str(job["id"]))
 
     def _run_claimed_job(
         self,
@@ -190,23 +237,18 @@ class JobWorker(threading.Thread):
             else:
                 db.fail_job(job["id"], _format_error(exc))
         finally:
-            if job["kind"] == MESH3D_KIND:
-                latest = db.get_job(str(job["id"]))
-                if latest and latest["status"] in {"done", "canceled"}:
-                    source = Path(str((job.get("payload") or {}).get("mesh_source") or "")).resolve()
-                    if source.parent == settings.upload_dir.resolve():
-                        source.unlink(missing_ok=True)
-            current = threading.current_thread()
-            with self._lock:
-                self._active_threads.discard(current)
-                if lane is not None:
-                    lane["busy"] = False
-                    lane["job_id"] = None
-                    self._job_clients.pop(str(job["id"]), None)
-                else:
-                    self._cpu_busy = False
-            if lane is not None:
-                _release_video_reservation(int(lane["gpu_index"]), str(job["id"]))
+            try:
+                if job["kind"] == MESH3D_KIND:
+                    latest = db.get_job(str(job["id"]))
+                    if latest and latest["status"] in {"done", "canceled"}:
+                        source = Path(str((job.get("payload") or {}).get("mesh_source") or "")).resolve()
+                        if source.parent == settings.upload_dir.resolve():
+                            source.unlink(missing_ok=True)
+            except Exception:
+                logger.exception("Job cleanup failed: %s", job["id"])
+            finally:
+                # A failed cleanup must never leave the GPU lane permanently busy.
+                self._release_job_slot(threading.current_thread(), job, lane)
 
     def _process(
         self,
