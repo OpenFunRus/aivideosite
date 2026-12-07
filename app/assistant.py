@@ -22,14 +22,25 @@ MAX_HISTORY_CHARS = 500000
 CONTEXT_TOKENS = 131072
 CONTEXT_SAFETY_TOKENS = 1200
 
-SERVICE_PROMPT_PATH = Path(__file__).resolve().parent / "static" / "assistant_context" / "service_ru.txt"
+ASSISTANT_CONTEXT_DIR = Path(__file__).resolve().parent / "static" / "assistant_context"
+SERVICE_PROMPT_PATH = ASSISTANT_CONTEXT_DIR / "service_ru.txt"
+H3_DIRECTOR_SKILL_PATH = ASSISTANT_CONTEXT_DIR / "04_minimax_h3_director_skill_en.txt"
 
-def _service_prompt(settings=None):
-    if isinstance(settings, dict) and isinstance(settings.get("service_prompt"), str):
-        return settings["service_prompt"][:24000]
+
+def _service_prompt():
     return SERVICE_PROMPT_PATH.read_text(encoding="utf-8").strip()
 
-H3_EXPERT_GUIDE = ""
+
+def _director_system_prompt(settings, mode_prompt: str) -> str:
+    core = H3_DIRECTOR_SKILL_PATH.read_text(encoding="utf-8").strip()
+    parts = [_service_prompt(), core, mode_prompt]
+    custom = settings.get("service_prompt") if isinstance(settings, dict) else None
+    if isinstance(custom, str) and custom.strip() and custom.strip() != parts[0]:
+        parts.append(
+            "OPTIONAL USER CUSTOMIZATION (apply only where consistent with the "
+            "director core, live settings and output contract):\n" + custom[:24000]
+        )
+    return "\n\n".join(parts)
 CHAT_SYSTEM = "Режим чата: отвечай пользователю, готовые материалы помещай в блоки кода."
 
 CONTROL_SYSTEM = (
@@ -43,7 +54,6 @@ CONTROL_SYSTEM = (
     "You may select only IDs present in AVAILABLE_CHARACTERS, AVAILABLE_LOCATIONS or AVAILABLE_MISC for their matching fields. "
     "If the user asks for a production-ready prompt for a V2 prompt field, put it in changes.prompt using the canonical three fields integrated_multimodal_description / overall_soundscape / non_diegetic_music in that exact order. All THREE fields are mandatory, even when one or both sound fields are N/A. Write it in ENGLISH only, except exact dialogue/lyrics/on-screen text. Preserve every concrete user fact exactly: numeric age, count, direction, handedness, props, weather, requested actions and exact dialogue. Do not generalize 35 to early 30s. Do not invent thunder, footsteps, extra actions, music, people or environmental events that the user did not request. If the described camera changes to a new framing via a cut/switch, represent it as a new [Shot N] with an exact increasing timestamp. Do not invent low-level Ref2VA labels or ordinals; the backend maps real references. "
     "If no form change is required, return an empty changes object.\n\n"
-    + H3_EXPERT_GUIDE
     + r"""
 
 ALLOWED CHANGE KEYS
@@ -544,7 +554,7 @@ def _chat_payload(
         raise ValueError("Сообщение пользователя отсутствует.")
 
     prepared: list[dict[str, str]] = [
-        {"role": "system", "content": _service_prompt(settings) + "\n\n" + system_prompt}
+        {"role": "system", "content": _director_system_prompt(settings, system_prompt)}
     ]
     settings_json = _settings_context(settings)
     if settings_json:
@@ -593,7 +603,7 @@ def context_usage(
     normalized = _apply_persistent_user_prompt(normalize_messages(messages), settings)
     max_tokens = 2400 if thinking else 1400
     system_messages: list[dict[str, str]] = [
-        {"role": "system", "content": _service_prompt(settings) + "\n\n" + CHAT_SYSTEM}
+        {"role": "system", "content": _director_system_prompt(settings, CHAT_SYSTEM)}
     ]
     settings_json = _settings_context(settings)
     if settings_json:
@@ -876,7 +886,6 @@ def _v2_wand_system() -> str:
         "Never output subject_definitions, summary, retention_analysis or detailed_description; the backend owns Ref2VA mapping. "
         "Do not embellish sparse input; sparse but faithful output is preferred. "
         "Follow the workspace-specific user instruction and the H3 Video reference guide below.\n\n"
-        + H3_EXPERT_GUIDE
     )
 
 def _generate_v2_wand_prompt(
@@ -944,12 +953,12 @@ def _v2_prompt_validation_issues(prompt: str, settings: dict[str, Any]) -> list[
         issues.append("integrated_multimodal_description must contain [Shot 1]")
 
     shot_matches = list(re.finditer(r"\[shot\s+(\d+)\]", text, flags=re.IGNORECASE))
-    previous_time = -1.0
+    previous_time = 0.0
     selected_seconds = _float(settings.get("seconds"), 1.0, 30.0) or 0.0
     for index, match in enumerate(shot_matches):
         shot_number = int(match.group(1))
-        if index == 0 and shot_number != 1:
-            issues.append("the first shot must be [Shot 1]")
+        if shot_number != index + 1:
+            issues.append("shot numbers must be consecutive starting at [Shot 1]")
         if shot_number >= 2:
             segment_end = shot_matches[index + 1].start() if index + 1 < len(shot_matches) else len(text)
             segment = text[match.end():segment_end]
@@ -1051,7 +1060,7 @@ def _repair_control_prompt(
     )
     repair_user = (
         "SOURCE USER REQUEST:\n"
-        + source_text[:12000]
+        + source_text[:16000]
         + "\n\nDETERMINISTIC VALIDATION ERRORS:\n- "
         + "\n- ".join(issues[:12])
         + "\n\nINVALID H3 PROMPT:\n"
@@ -1075,11 +1084,11 @@ def _wand_source_text(messages: Any) -> str:
     if not normalized:
         return ""
     content = str(normalized[-1].get("content") or "").strip()
-    if "\n\n" in content:
-        tail = content.rsplit("\n\n", 1)[-1].strip()
-        if tail:
-            return tail[:12000]
-    return content[:12000]
+    # The browser prepends instructions, followed by one blank-line delimiter.
+    # Preserve ALL subsequent paragraphs (including an existing structured prompt).
+    if content.startswith("Перепиши только этот запрос для поля prompt раздела «Видео».") and "\n\n" in content:
+        content = content.split("\n\n", 1)[1].strip()
+    return content[:16000]
 
 
 def _clean_v2_wand_prompt(
@@ -1111,7 +1120,7 @@ def _clean_v2_wand_prompt(
     )
     cleanup_user = (
         "SOURCE USER REQUEST:\n"
-        + source_text[:12000]
+        + source_text[:16000]
         + "\n\nDRAFT H3 PROMPT:\n"
         + candidate_prompt[:16000]
         + "\n\nRewrite the draft faithfully to SOURCE and return only the final H3 prompt."

@@ -214,3 +214,7 @@ curl -sS http://127.0.0.1:8090/health
 8. Видео на другой GPU не выгружает Gemma; видео на её GPU выгружает только idle Gemma.
 9. Активный ответ защищён, при двух занятых GPU нет CPU fallback.
 10. После видео Gemma не загружается автоматически; следующий запрос выбирает свободную GPU.
+
+
+## Director core (2026-12-07)
+Chat, Magic Wand, validation/repair and context estimation share the mandatory `app/static/assistant_context/04_minimax_h3_director_skill_en.txt` (adapted from ChatGPT_Skills minimax-h3-direct). The editable service prompt is additive and cannot replace the built-in director core. Multi-paragraph source is preserved for repair. The site still uses three prompt fields; backend maps references. This is inference-time guidance, not fine-tuning.
